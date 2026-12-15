@@ -28,8 +28,8 @@ export const DatasetsPage: React.FC = () => {
   };
 
   useEffect(() => {
-    loadList();
-  }, []);
+    loadList(searchParams.get("selected"));
+  }, [searchParams]);
 
   const handleSelect = async (id: string) => {
     const ds = await api.getDataset(id);
@@ -167,6 +167,12 @@ export const DatasetsPage: React.FC = () => {
                   <p className="text-xs font-mono text-slate-400">ID: {selected.id}</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={`/api/datasets/${encodeURIComponent(selected.id)}/export?format=yaml`}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700"
+                  >
+                    <Download className="w-3.5 h-3.5" /> YAML
+                  </a>
                   <a
                     href={`/api/datasets/${encodeURIComponent(selected.id)}/export?format=json`}
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700"

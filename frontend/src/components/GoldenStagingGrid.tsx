@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Check, MessageSquare, Plus, Trash2 } from "lucide-react";
 import { api } from "../api/client";
 import type { DatasetSummary, GoldenItem } from "../types";
@@ -25,6 +25,12 @@ export const GoldenStagingGrid: React.FC<Props> = ({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!targetDatasetId && datasets.length > 0) {
+      setTargetDatasetId(datasets[0].id);
+    }
+  }, [datasets, targetDatasetId]);
 
   const updateRow = (idx: number, patch: Partial<GoldenItem>) => {
     const next = [...goldens];
@@ -113,6 +119,15 @@ export const GoldenStagingGrid: React.FC<Props> = ({
           </p>
         </div>
         <div className="flex gap-2">
+          {goldens.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onChange([])}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-xs font-medium text-slate-400 hover:text-rose-300 border border-slate-800"
+            >
+              Clear Staging
+            </button>
+          )}
           <button
             type="button"
             onClick={() => addBlankRow("single_turn")}

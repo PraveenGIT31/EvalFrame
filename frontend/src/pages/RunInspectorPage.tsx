@@ -206,6 +206,11 @@ export const RunInspectorPage: React.FC = () => {
                     </button>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      {c.latency_ms !== null && c.latency_ms !== undefined && (
+                        <span className="text-[11px] font-mono text-slate-500">
+                          {c.latency_ms.toFixed(0)}ms
+                        </span>
+                      )}
                       {c.metric_scores.map((ms) => (
                         <span
                           key={ms.metric_id}

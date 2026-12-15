@@ -12,6 +12,7 @@ export const DashboardPage: React.FC = () => {
   const [runs, setRuns] = useState<RunSummaryDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [launchingSuiteId, setLaunchingSuiteId] = useState<string | null>(null);
+  const [runError, setRunError] = useState<string | null>(null);
 
   useEffect(() => {
     Promise.all([api.listDatasets(), api.listSuites(), api.listRuns()])
@@ -32,9 +33,12 @@ export const DashboardPage: React.FC = () => {
 
   const handleQuickRun = async (suiteId: string) => {
     setLaunchingSuiteId(suiteId);
+    setRunError(null);
     try {
       const res = await api.triggerRun({ suite_id: suiteId });
       navigate(`/runs/${res.run_id}`);
+    } catch (err) {
+      setRunError(err instanceof Error ? err.message : "Failed to launch suite run");
     } finally {
       setLaunchingSuiteId(null);
     }
@@ -66,6 +70,12 @@ export const DashboardPage: React.FC = () => {
           </Link>
         </div>
       </div>
+
+      {runError && (
+        <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300">
+          {runError}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4">

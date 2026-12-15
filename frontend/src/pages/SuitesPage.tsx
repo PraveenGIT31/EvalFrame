@@ -28,10 +28,12 @@ export const SuitesPage: React.FC = () => {
   const [httpInputField, setHttpInputField] = useState("input");
   const [httpOutputPath, setHttpOutputPath] = useState("actual_output");
   const [httpContextPath, setHttpContextPath] = useState("retrieval_context");
+  const [httpToolsPath, setHttpToolsPath] = useState("tools_called");
   const [callableRef, setCallableRef] = useState("examples/sample_rag_app.py:answer_query");
   const [judgeProvider, setJudgeProvider] = useState<JudgeProvider>("openai");
   const [judgeModel, setJudgeModel] = useState("gpt-4o-mini");
   const [judgeBaseUrl, setJudgeBaseUrl] = useState("");
+  const [judgeDeploymentName, setJudgeDeploymentName] = useState("");
   const [concurrency, setConcurrency] = useState(4);
   const [langsmithEnabled, setLangsmithEnabled] = useState(true);
   const [langsmithProject, setLangsmithProject] = useState("");
@@ -79,10 +81,12 @@ export const SuitesPage: React.FC = () => {
     setHttpInputField(s.target.input_field || "input");
     setHttpOutputPath(s.target.actual_output_path || "actual_output");
     setHttpContextPath(s.target.retrieval_context_path || "retrieval_context");
+    setHttpToolsPath(s.target.tools_called_path || "tools_called");
     setCallableRef(s.target.callable_ref || "");
     setJudgeProvider(s.judge.provider);
     setJudgeModel(s.judge.model);
     setJudgeBaseUrl(s.judge.base_url || "");
+    setJudgeDeploymentName(s.judge.deployment_name || "");
     setConcurrency(s.concurrency);
     setLangsmithEnabled(s.langsmith_enabled);
     setLangsmithProject(s.langsmith_project || "");
@@ -151,6 +155,7 @@ export const SuitesPage: React.FC = () => {
               input_field: httpInputField,
               actual_output_path: httpOutputPath,
               retrieval_context_path: httpContextPath || null,
+              tools_called_path: httpToolsPath || null,
             }
           : targetType === "python_callable"
           ? { type: "python_callable" as const, callable_ref: callableRef }
@@ -167,6 +172,7 @@ export const SuitesPage: React.FC = () => {
           model: judgeModel,
           temperature: 0,
           base_url: judgeBaseUrl || undefined,
+          deployment_name: judgeDeploymentName || undefined,
         },
         metrics,
         concurrency,
@@ -367,6 +373,15 @@ export const SuitesPage: React.FC = () => {
                       className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-xs font-mono"
                     />
                   </div>
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">Response Tools Path</label>
+                    <input
+                      type="text"
+                      value={httpToolsPath}
+                      onChange={(e) => setHttpToolsPath(e.target.value)}
+                      className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-xs font-mono"
+                    />
+                  </div>
                 </>
               )}
             </div>
@@ -421,6 +436,38 @@ export const SuitesPage: React.FC = () => {
                   className="w-full rounded-lg bg-slate-950 border border-slate-800 px-2.5 py-2 text-xs font-mono"
                 />
               </div>
+              {(judgeProvider === "ollama" || judgeProvider === "openai_compatible") && (
+                <div className="sm:col-span-2">
+                  <label className="block text-xs text-slate-400 mb-1">
+                    Judge Base URL {judgeProvider === "openai_compatible" ? "*" : "(optional)"}
+                  </label>
+                  <input
+                    type="text"
+                    value={judgeBaseUrl}
+                    onChange={(e) => setJudgeBaseUrl(e.target.value)}
+                    placeholder={
+                      judgeProvider === "ollama"
+                        ? "http://localhost:11434"
+                        : "https://api.example.com/v1"
+                    }
+                    className="w-full rounded-lg bg-slate-950 border border-slate-800 px-2.5 py-2 text-xs font-mono"
+                  />
+                </div>
+              )}
+              {judgeProvider === "azure_openai" && (
+                <div className="sm:col-span-2">
+                  <label className="block text-xs text-slate-400 mb-1">
+                    Azure Deployment Name
+                  </label>
+                  <input
+                    type="text"
+                    value={judgeDeploymentName}
+                    onChange={(e) => setJudgeDeploymentName(e.target.value)}
+                    placeholder="gpt-4o-mini-deployment"
+                    className="w-full rounded-lg bg-slate-950 border border-slate-800 px-2.5 py-2 text-xs font-mono"
+                  />
+                </div>
+              )}
             </div>
             <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
               <input
@@ -501,21 +548,46 @@ export const SuitesPage: React.FC = () => {
                     </div>
                   </div>
                   {(m.type === "g_eval" || m.type === "conversational_g_eval") && (
-                    <div>
-                      <label className="block text-[11px] text-slate-400 mb-1">
-                        {m.type === "conversational_g_eval"
-                          ? "Conversational G-Eval Rubric Criteria"
-                          : "G-Eval Rubric Criteria"}
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={m.criteria || ""}
-                        onChange={(e) =>
-                          updateMetric(idx, { criteria: e.target.value, evaluation_steps: null })
-                        }
-                        className="w-full rounded bg-slate-900 border border-slate-800 px-2.5 py-1.5 text-xs"
-                        placeholder="Describe evaluation criteria in plain English..."
-                      />
+                    <div className="space-y-2">
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          {m.type === "conversational_g_eval"
+                            ? "Conversational G-Eval Rubric Criteria"
+                            : "G-Eval Rubric Criteria"}
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={m.criteria || ""}
+                          onChange={(e) =>
+                            updateMetric(idx, { criteria: e.target.value, evaluation_steps: null })
+                          }
+                          className="w-full rounded bg-slate-900 border border-slate-800 px-2.5 py-1.5 text-xs"
+                          placeholder="Describe evaluation criteria in plain English..."
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Evaluation Params (comma-separated)
+                        </label>
+                        <input
+                          type="text"
+                          value={(m.evaluation_params || []).join(", ")}
+                          onChange={(e) =>
+                            updateMetric(idx, {
+                              evaluation_params: e.target.value
+                                .split(",")
+                                .map((s) => s.trim())
+                                .filter(Boolean),
+                            })
+                          }
+                          placeholder={
+                            m.type === "conversational_g_eval"
+                              ? "role, content, scenario, expected_outcome"
+                              : "input, actual_output, expected_output, tools_called"
+                          }
+                          className="w-full rounded bg-slate-900 border border-slate-800 px-2.5 py-1.5 text-xs font-mono"
+                        />
+                      </div>
                     </div>
                   )}
                   {m.type === "task_completion" && (
