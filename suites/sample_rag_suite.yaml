@@ -1,0 +1,40 @@
+id: sample_rag_suite
+name: Sample Support RAG Suite
+description: Evaluates examples/sample_rag_app.py against Sample SaaS Support Goldens with DeepEval + LangSmith.
+dataset_id: sample_rag_support
+target:
+  type: python_callable
+  callable_ref: examples/sample_rag_app.py:answer_query
+judge:
+  provider: openai
+  model: gpt-4o-mini
+  temperature: 0.0
+metrics:
+  - id: m_relevancy
+    type: answer_relevancy
+    threshold: 0.7
+    include_reason: true
+    strict_mode: false
+  - id: m_faithfulness
+    type: faithfulness
+    threshold: 0.7
+    include_reason: true
+    strict_mode: false
+  - id: m_correctness
+    type: g_eval
+    name: Policy Correctness
+    threshold: 0.75
+    include_reason: true
+    strict_mode: false
+    criteria: Determine whether actual_output is factually consistent with expected_output without contradicting policy details.
+    evaluation_params:
+      - input
+      - actual_output
+      - expected_output
+concurrency: 4
+langsmith_enabled: true
+tags:
+  - sample
+  - rag
+created_at: "2026-12-15T17:30:00Z"
+updated_at: "2026-12-15T17:30:00Z"

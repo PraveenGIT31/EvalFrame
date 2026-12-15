@@ -1,0 +1,34 @@
+id: sample_rag_support
+name: Sample SaaS Support Goldens
+description: Starter DeepEval Golden dataset for testing EvalFrame RAG & G-Eval pipelines.
+tags:
+  - sample
+  - rag
+  - support
+goldens:
+  - id: g_refund_window
+    input: What is the refund window for annual subscriptions?
+    expected_output: Annual subscriptions are eligible for a full refund within 30 days of purchase.
+    context:
+      - Annual subscriptions can be refunded in full within 30 days of the original purchase date.
+      - Monthly plans are non-refundable after renewal but can be canceled anytime.
+    source_file: billing_policy.md
+    comments: Policy accuracy check
+  - id: g_api_key_rotation
+    input: How can I rotate my production API key without downtime?
+    expected_output: Create a secondary API key under Developer Settings -> API Keys, update your service, and then revoke the old key.
+    context:
+      - Up to two active API keys are supported simultaneously per workspace in Developer Settings -> API Keys.
+      - Revoke old keys only after deploying the new key to avoid downtime.
+    source_file: developer_guide.md
+    comments: Multi-step instructions
+  - id: g_sla_tier
+    input: Does the Pro plan include a 99.9% uptime SLA?
+    expected_output: No, the 99.9% uptime SLA is exclusive to Enterprise plans. Pro plans include standard 99.5% availability targets.
+    context:
+      - Enterprise plans include a contractual 99.9% uptime SLA and 24/7 priority support.
+      - Pro plans target 99.5% uptime without a contractual SLA credit.
+    source_file: plans.md
+    comments: Negative / plan distinction check
+created_at: "2026-12-15T17:30:00Z"
+updated_at: "2026-12-15T17:30:00Z"
