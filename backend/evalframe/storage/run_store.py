@@ -6,7 +6,7 @@ import json
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 from sqlmodel import Session, SQLModel, select
 
@@ -28,6 +28,11 @@ def create_db_engine(db_url: str) -> Engine:
 
 def init_db(engine: Engine) -> None:
     SQLModel.metadata.create_all(engine)
+    # Lightweight additive migration for existing SQLite databases
+    with engine.begin() as conn:
+        cols = [row[1] for row in conn.execute(text("PRAGMA table_info(case_results)")).fetchall()]
+        if cols and "turns_json" not in cols:
+            conn.execute(text("ALTER TABLE case_results ADD COLUMN turns_json TEXT DEFAULT '[]'"))
 
 
 def _run_to_summary(run: EvalRun) -> RunSummaryDTO:
@@ -62,6 +67,7 @@ def _case_to_dto(case: CaseResult, scores: list[MetricScoreRecord]) -> CaseResul
         retrieval_context=json.loads(case.retrieval_context_json or "[]"),
         tools_called=json.loads(case.tools_called_json or "[]"),
         expected_tools=json.loads(case.expected_tools_json or "[]"),
+        turns=json.loads(case.turns_json or "[]"),
         passed=case.passed,
         latency_ms=case.latency_ms,
         error=case.error,
@@ -129,6 +135,7 @@ class RunStore:
         retrieval_context: list[str],
         tools_called: list[dict],
         expected_tools: list[dict],
+        turns: Optional[list[dict]] = None,
         passed: bool,
         latency_ms: Optional[float],
         error: Optional[str],
@@ -148,6 +155,7 @@ class RunStore:
                 retrieval_context_json=json.dumps(retrieval_context),
                 tools_called_json=json.dumps(tools_called),
                 expected_tools_json=json.dumps(expected_tools),
+                turns_json=json.dumps(turns or []),
                 passed=passed,
                 latency_ms=latency_ms,
                 error=error,

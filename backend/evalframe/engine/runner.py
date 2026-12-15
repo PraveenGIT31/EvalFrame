@@ -8,19 +8,28 @@ import logging
 from pathlib import Path
 from typing import Any, AsyncIterator, Optional
 
-from deepeval.test_case import LLMTestCase, ToolCall
+from deepeval.test_case import ConversationalTestCase, LLMTestCase, ToolCall, Turn
 
 from evalframe.config import Settings
 from evalframe.engine.judge_factory import build_judge_model
 from evalframe.engine.langsmith_tracer import LangSmithTracer
-from evalframe.engine.metric_factory import build_metric, evaluate_metric_async
-from evalframe.engine.target_adapters import TargetInvocationResult, invoke_target
+from evalframe.engine.metric_factory import (
+    build_metric,
+    evaluate_metric_async,
+    is_conversational_metric,
+)
+from evalframe.engine.target_adapters import (
+    TargetInvocationResult,
+    invoke_conversation,
+    invoke_target,
+)
 from evalframe.models.schemas import (
     GoldenItem,
     MetricScoreDTO,
     RunDetailDTO,
     SuiteFile,
     ToolCallSpec,
+    TurnItem,
 )
 from evalframe.storage.run_store import RunStore
 from evalframe.storage.yaml_store import YamlStore
@@ -151,16 +160,46 @@ class EvalRunner:
                         input_text=golden.input,
                     )
                     target_res: Optional[TargetInvocationResult] = None
+                    case_turns: list[TurnItem] = []
+                    case_latency: Optional[float] = None
                     case_error: Optional[str] = None
                     metric_scores: list[MetricScoreDTO] = []
 
-                    try:
-                        with tracer.target_span(trace_handle, suite.target.type.value, golden.input):
-                            target_res = await invoke_target(
-                                suite.target, golden, self.settings.data_dir
-                            )
+                    has_conv_metrics = any(is_conversational_metric(m.type) for m in suite.metrics)
+                    is_conv_case = golden.kind == "conversational" or bool(golden.turns) or has_conv_metrics
 
-                        test_case = LLMTestCase(
+                    try:
+                        if is_conv_case and (golden.turns or golden.scenario):
+                            with tracer.target_span(trace_handle, suite.target.type.value, golden.input):
+                                case_turns, case_latency = await invoke_conversation(
+                                    suite.target, golden, self.settings.data_dir
+                                )
+                            # Derive summary single-turn view from final assistant turn if present
+                            assistant_turns = [t for t in case_turns if t.role == "assistant"]
+                            last_asst = assistant_turns[-1] if assistant_turns else None
+                            target_res = TargetInvocationResult(
+                                actual_output=last_asst.content if last_asst else "",
+                                retrieval_context=(last_asst.retrieval_context or []) if last_asst else [],
+                                tools_called=(last_asst.tools_called or []) if last_asst else [],
+                                latency_ms=case_latency,
+                            )
+                        else:
+                            with tracer.target_span(trace_handle, suite.target.type.value, golden.input):
+                                target_res = await invoke_target(
+                                    suite.target, golden, self.settings.data_dir
+                                )
+                            case_latency = target_res.latency_ms
+                            case_turns = [
+                                TurnItem(role="user", content=golden.input),
+                                TurnItem(
+                                    role="assistant",
+                                    content=target_res.actual_output,
+                                    retrieval_context=target_res.retrieval_context or None,
+                                    tools_called=target_res.tools_called or None,
+                                ),
+                            ]
+
+                        single_tc = LLMTestCase(
                             input=golden.input,
                             actual_output=target_res.actual_output,
                             expected_output=golden.expected_output,
@@ -169,10 +208,31 @@ class EvalRunner:
                             tools_called=_to_deepeval_tools(target_res.tools_called),
                             expected_tools=_to_deepeval_tools(golden.expected_tools),
                         )
+                        conv_tc = ConversationalTestCase(
+                            turns=[
+                                Turn(
+                                    role=t.role,
+                                    content=t.content,
+                                    retrieval_context=t.retrieval_context,
+                                    tools_called=_to_deepeval_tools(t.tools_called),
+                                )
+                                for t in case_turns
+                            ],
+                            scenario=golden.scenario,
+                            expected_outcome=golden.expected_outcome,
+                            chatbot_role=golden.chatbot_role,
+                            user_description=golden.user_description,
+                            context=golden.context,
+                            expected_tools=_to_deepeval_tools(golden.expected_tools),
+                        )
 
                         # Build fresh metric instances per case so concurrent tasks don't mutate shared state
                         metric_tasks = [
-                            evaluate_metric_async(m_cfg, build_metric(m_cfg, judge_model), test_case)
+                            evaluate_metric_async(
+                                m_cfg,
+                                build_metric(m_cfg, judge_model),
+                                conv_tc if is_conversational_metric(m_cfg.type) else single_tc,
+                            )
                             for m_cfg in suite.metrics
                         ]
                         if metric_tasks:
@@ -219,8 +279,9 @@ class EvalRunner:
                         expected_tools=[
                             t.model_dump(mode="json") for t in (golden.expected_tools or [])
                         ],
+                        turns=[t.model_dump(mode="json") for t in case_turns] if is_conv_case else [],
                         passed=case_passed,
-                        latency_ms=target_res.latency_ms if target_res else None,
+                        latency_ms=case_latency,
                         error=case_error,
                         langsmith_run_id=trace_handle.run_id,
                         langsmith_trace_url=trace_url,

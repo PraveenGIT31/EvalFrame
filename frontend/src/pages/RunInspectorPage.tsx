@@ -238,20 +238,97 @@ export const RunInspectorPage: React.FC = () => {
                           Error: {c.error}
                         </div>
                       )}
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {c.turns && c.turns.length > 0 ? (
                         <div>
-                          <div className="text-slate-400 font-medium mb-1">Actual Output</div>
-                          <div className="rounded-lg bg-slate-900 border border-slate-800 p-3 text-slate-200 whitespace-pre-wrap">
-                            {c.actual_output || "(empty)"}
+                          <div className="text-slate-400 font-medium mb-1.5">
+                            Multi-Turn Conversation ({c.turns.length} turns)
+                          </div>
+                          <div className="space-y-2 rounded-lg bg-slate-900 border border-slate-800 p-3">
+                            {c.turns.map((t, ti) => (
+                              <div key={ti} className="space-y-1">
+                                <div className="flex items-center gap-2">
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase ${
+                                      t.role === "user"
+                                        ? "bg-sky-500/15 text-sky-300"
+                                        : "bg-indigo-500/15 text-indigo-300"
+                                    }`}
+                                  >
+                                    {t.role}
+                                  </span>
+                                  {t.tools_called && t.tools_called.length > 0 && (
+                                    <span className="text-[10px] font-mono text-amber-300">
+                                      tools: {t.tools_called.map((tc) => tc.name).join(", ")}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-slate-200 whitespace-pre-wrap pl-1">
+                                  {t.content}
+                                </div>
+                              </div>
+                            ))}
                           </div>
                         </div>
-                        <div>
-                          <div className="text-slate-400 font-medium mb-1">Expected Output</div>
-                          <div className="rounded-lg bg-slate-900 border border-slate-800 p-3 text-slate-300 whitespace-pre-wrap">
-                            {c.expected_output || "(none)"}
+                      ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div>
+                            <div className="text-slate-400 font-medium mb-1">Actual Output</div>
+                            <div className="rounded-lg bg-slate-900 border border-slate-800 p-3 text-slate-200 whitespace-pre-wrap">
+                              {c.actual_output || "(empty)"}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-slate-400 font-medium mb-1">Expected Output</div>
+                            <div className="rounded-lg bg-slate-900 border border-slate-800 p-3 text-slate-300 whitespace-pre-wrap">
+                              {c.expected_output || "(none)"}
+                            </div>
                           </div>
                         </div>
-                      </div>
+                      )}
+
+                      {(c.tools_called.length > 0 || c.expected_tools.length > 0) && (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div>
+                            <div className="text-slate-400 font-medium mb-1">
+                              Tools Called ({c.tools_called.length})
+                            </div>
+                            <div className="space-y-1.5 rounded-lg bg-slate-900 border border-slate-800 p-3 font-mono text-[11px]">
+                              {c.tools_called.length === 0 ? (
+                                <span className="text-slate-500">(none)</span>
+                              ) : (
+                                c.tools_called.map((tc, i) => (
+                                  <div key={i} className="text-amber-300">
+                                    {tc.name}
+                                    {tc.input_parameters
+                                      ? `(${JSON.stringify(tc.input_parameters)})`
+                                      : "()"}
+                                    {tc.output ? ` -> ${String(tc.output)}` : ""}
+                                  </div>
+                                ))
+                              )}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-slate-400 font-medium mb-1">
+                              Expected Tools ({c.expected_tools.length})
+                            </div>
+                            <div className="space-y-1.5 rounded-lg bg-slate-900 border border-slate-800 p-3 font-mono text-[11px]">
+                              {c.expected_tools.length === 0 ? (
+                                <span className="text-slate-500">(none)</span>
+                              ) : (
+                                c.expected_tools.map((tc, i) => (
+                                  <div key={i} className="text-emerald-300">
+                                    {tc.name}
+                                    {tc.input_parameters
+                                      ? `(${JSON.stringify(tc.input_parameters)})`
+                                      : "()"}
+                                  </div>
+                                ))
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      )}
 
                       {c.retrieval_context.length > 0 && (
                         <div>

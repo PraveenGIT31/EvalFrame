@@ -24,21 +24,53 @@ class ToolCallSpec(BaseModel):
     input_parameters: Optional[dict[str, Any]] = None
 
 
+class TurnItem(BaseModel):
+    """One conversational turn for multi-turn agent evaluation."""
+
+    role: Literal["user", "assistant"]
+    content: str
+    retrieval_context: Optional[list[str]] = None
+    tools_called: Optional[list[ToolCallSpec]] = None
+
+
 class GoldenItem(BaseModel):
-    """Unified DeepEval Golden + optional pre-recorded output for static runs."""
+    """Unified DeepEval Golden / ConversationalGolden + optional pre-recorded outputs."""
 
     id: str = Field(default_factory=lambda: uuid4().hex[:12])
-    input: str = Field(..., min_length=1)
+    kind: Literal["single_turn", "conversational"] = "single_turn"
+    input: str = ""
     expected_output: Optional[str] = None
     context: Optional[list[str]] = None
     retrieval_context: Optional[list[str]] = None
     actual_output: Optional[str] = None
     tools_called: Optional[list[ToolCallSpec]] = None
     expected_tools: Optional[list[ToolCallSpec]] = None
+    # Multi-turn / Conversational fields
+    scenario: Optional[str] = None
+    expected_outcome: Optional[str] = None
+    chatbot_role: Optional[str] = None
+    user_description: Optional[str] = None
+    turns: Optional[list[TurnItem]] = None
     source_file: Optional[str] = None
     comments: Optional[str] = None
     additional_metadata: dict[str, Any] = Field(default_factory=dict)
     custom_column_key_values: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_golden_content(self) -> "GoldenItem":
+        has_input = bool(self.input and self.input.strip())
+        has_turns = bool(self.turns and len(self.turns) > 0)
+        has_scenario = bool(self.scenario and self.scenario.strip())
+        if not (has_input or has_turns or has_scenario):
+            raise ValueError("GoldenItem requires 'input', 'turns', or 'scenario'.")
+        if not has_input:
+            if has_scenario:
+                self.input = self.scenario or ""
+            elif has_turns and self.turns:
+                self.input = self.turns[0].content
+        if has_turns and self.kind == "single_turn":
+            self.kind = "conversational"
+        return self
 
 
 class DatasetFile(BaseModel):
@@ -129,16 +161,32 @@ class TargetConfig(BaseModel):
 
 
 class MetricType(str, Enum):
+    # RAG
     ANSWER_RELEVANCY = "answer_relevancy"
     FAITHFULNESS = "faithfulness"
     CONTEXTUAL_PRECISION = "contextual_precision"
     CONTEXTUAL_RECALL = "contextual_recall"
     CONTEXTUAL_RELEVANCY = "contextual_relevancy"
+    # Quality & Safety
     HALLUCINATION = "hallucination"
     BIAS = "bias"
     TOXICITY = "toxicity"
+    # Agentic (Single-Turn)
     TOOL_CORRECTNESS = "tool_correctness"
+    TASK_COMPLETION = "task_completion"
+    ARGUMENT_CORRECTNESS = "argument_correctness"
+    STEP_EFFICIENCY = "step_efficiency"
+    PLAN_QUALITY = "plan_quality"
+    PLAN_ADHERENCE = "plan_adherence"
+    # Custom
     G_EVAL = "g_eval"
+    # Multi-Turn / Conversational
+    CONVERSATION_COMPLETENESS = "conversation_completeness"
+    ROLE_ADHERENCE = "role_adherence"
+    KNOWLEDGE_RETENTION = "knowledge_retention"
+    TURN_RELEVANCY = "turn_relevancy"
+    CONVERSATION_TOOL_CORRECTNESS = "conversation_tool_correctness"
+    CONVERSATIONAL_G_EVAL = "conversational_g_eval"
 
 
 class MetricConfig(BaseModel):
@@ -150,7 +198,9 @@ class MetricConfig(BaseModel):
     threshold: float = Field(default=0.7, ge=0.0, le=1.0)
     include_reason: bool = True
     strict_mode: bool = False
-    # G-Eval specific fields
+    # TaskCompletion optional explicit task string
+    task: Optional[str] = None
+    # G-Eval / Conversational G-Eval specific fields
     criteria: Optional[str] = None
     evaluation_steps: Optional[list[str]] = None
     evaluation_params: list[str] = Field(
@@ -165,11 +215,11 @@ class MetricConfig(BaseModel):
 
     @model_validator(mode="after")
     def validate_geval(self) -> "MetricConfig":
-        if self.type == MetricType.G_EVAL:
+        if self.type in {MetricType.G_EVAL, MetricType.CONVERSATIONAL_G_EVAL}:
             if not self.criteria and not self.evaluation_steps:
-                raise ValueError("G-Eval requires either 'criteria' or 'evaluation_steps'.")
+                raise ValueError(f"{self.type.value} requires either 'criteria' or 'evaluation_steps'.")
             if self.criteria and self.evaluation_steps:
-                raise ValueError("G-Eval accepts either 'criteria' or 'evaluation_steps', not both.")
+                raise ValueError(f"{self.type.value} accepts either 'criteria' or 'evaluation_steps', not both.")
         return self
 
 
@@ -230,6 +280,7 @@ class GoldenSynthesisContextsRequest(BaseModel):
     include_expected_output: bool = True
     max_goldens_per_context: int = Field(default=2, ge=1, le=10)
     source_files: Optional[list[str]] = None
+    conversational: bool = False
     judge: JudgeConfig = Field(default_factory=JudgeConfig)
 
 
@@ -242,6 +293,7 @@ class GoldenSynthesisScratchRequest(BaseModel):
     input_format: Optional[str] = None
     expected_output_format: Optional[str] = None
     include_expected_output: bool = True
+    conversational: bool = False
     judge: JudgeConfig = Field(default_factory=JudgeConfig)
 
 
@@ -284,6 +336,7 @@ class CaseResultDTO(BaseModel):
     retrieval_context: list[str] = Field(default_factory=list)
     tools_called: list[dict[str, Any]] = Field(default_factory=list)
     expected_tools: list[dict[str, Any]] = Field(default_factory=list)
+    turns: list[TurnItem] = Field(default_factory=list)
     passed: bool
     latency_ms: Optional[float] = None
     error: Optional[str] = None

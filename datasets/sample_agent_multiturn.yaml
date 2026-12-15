@@ -1,0 +1,28 @@
+id: sample_agent_multiturn
+name: Sample Agent & Multi-Turn Goldens
+description: Starter multi-turn & tool-calling Golden dataset for testing EvalFrame agentic evaluations.
+tags:
+  - sample
+  - agent
+  - multi-turn
+goldens:
+  - id: agent_order_refund
+    kind: conversational
+    input: User checks order #1042 status and requests a refund.
+    scenario: Customer checks order #1042 status and then requests a refund.
+    expected_outcome: Agent looks up order #1042 with lookup_order and then initiates a refund with issue_refund.
+    chatbot_role: Empathetic, concise e-commerce support agent
+    expected_tools:
+      - name: lookup_order
+        input_parameters:
+          order_id: "1042"
+      - name: issue_refund
+        input_parameters:
+          order_id: "1042"
+    turns:
+      - role: user
+        content: Can you check the status of order 1042?
+      - role: user
+        content: Thanks, I need a refund for it please.
+created_at: "2026-12-15T18:20:00Z"
+updated_at: "2026-12-15T18:20:00Z"

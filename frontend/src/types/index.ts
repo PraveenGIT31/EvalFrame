@@ -6,8 +6,16 @@ export interface ToolCallSpec {
   input_parameters?: Record<string, unknown> | null;
 }
 
+export interface TurnItem {
+  role: "user" | "assistant";
+  content: string;
+  retrieval_context?: string[] | null;
+  tools_called?: ToolCallSpec[] | null;
+}
+
 export interface GoldenItem {
   id: string;
+  kind?: "single_turn" | "conversational";
   input: string;
   expected_output?: string | null;
   context?: string[] | null;
@@ -15,6 +23,11 @@ export interface GoldenItem {
   actual_output?: string | null;
   tools_called?: ToolCallSpec[] | null;
   expected_tools?: ToolCallSpec[] | null;
+  scenario?: string | null;
+  expected_outcome?: string | null;
+  chatbot_role?: string | null;
+  user_description?: string | null;
+  turns?: TurnItem[] | null;
   source_file?: string | null;
   comments?: string | null;
   additional_metadata?: Record<string, unknown>;
@@ -84,7 +97,18 @@ export type MetricType =
   | "bias"
   | "toxicity"
   | "tool_correctness"
-  | "g_eval";
+  | "task_completion"
+  | "argument_correctness"
+  | "step_efficiency"
+  | "plan_quality"
+  | "plan_adherence"
+  | "g_eval"
+  | "conversation_completeness"
+  | "role_adherence"
+  | "knowledge_retention"
+  | "turn_relevancy"
+  | "conversation_tool_correctness"
+  | "conversational_g_eval";
 
 export interface MetricConfig {
   id: string;
@@ -93,6 +117,7 @@ export interface MetricConfig {
   threshold: number;
   include_reason: boolean;
   strict_mode: boolean;
+  task?: string | null;
   criteria?: string | null;
   evaluation_steps?: string[] | null;
   evaluation_params?: string[];
@@ -150,6 +175,7 @@ export interface CaseResultDTO {
   retrieval_context: string[];
   tools_called: ToolCallSpec[];
   expected_tools: ToolCallSpec[];
+  turns?: TurnItem[];
   passed: boolean;
   latency_ms?: number | null;
   error?: string | null;

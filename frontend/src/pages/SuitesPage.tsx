@@ -119,6 +119,10 @@ export const SuitesPage: React.FC = () => {
       base.name = "Correctness";
       base.criteria = "Determine whether actual_output accurately answers input based on expected_output.";
       base.evaluation_params = ["input", "actual_output", "expected_output"];
+    } else if (type === "conversational_g_eval") {
+      base.name = "Conversation Quality";
+      base.criteria = "Evaluate whether the assistant resolved the scenario helpfully across turns.";
+      base.evaluation_params = ["role", "content", "scenario", "expected_outcome"];
     }
     setMetrics((prev) => [...prev, base]);
   };
@@ -462,7 +466,7 @@ export const SuitesPage: React.FC = () => {
                       <span className="px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 text-xs font-mono">
                         {m.type}
                       </span>
-                      {m.type === "g_eval" && (
+                      {(m.type === "g_eval" || m.type === "conversational_g_eval") && (
                         <input
                           type="text"
                           value={m.name || ""}
@@ -496,10 +500,12 @@ export const SuitesPage: React.FC = () => {
                       </button>
                     </div>
                   </div>
-                  {m.type === "g_eval" && (
+                  {(m.type === "g_eval" || m.type === "conversational_g_eval") && (
                     <div>
                       <label className="block text-[11px] text-slate-400 mb-1">
-                        G-Eval Rubric Criteria
+                        {m.type === "conversational_g_eval"
+                          ? "Conversational G-Eval Rubric Criteria"
+                          : "G-Eval Rubric Criteria"}
                       </label>
                       <textarea
                         rows={2}
@@ -509,6 +515,20 @@ export const SuitesPage: React.FC = () => {
                         }
                         className="w-full rounded bg-slate-900 border border-slate-800 px-2.5 py-1.5 text-xs"
                         placeholder="Describe evaluation criteria in plain English..."
+                      />
+                    </div>
+                  )}
+                  {m.type === "task_completion" && (
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">
+                        Target Task Description (optional — inferred from trace if omitted)
+                      </label>
+                      <input
+                        type="text"
+                        value={m.task || ""}
+                        onChange={(e) => updateMetric(idx, { task: e.target.value || null })}
+                        className="w-full rounded bg-slate-900 border border-slate-800 px-2.5 py-1.5 text-xs"
+                        placeholder="e.g. Look up order status and process refund if eligible"
                       />
                     </div>
                   )}

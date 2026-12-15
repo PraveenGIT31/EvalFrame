@@ -9,9 +9,9 @@ from evalframe.engine.golden_studio import (
 )
 from evalframe.engine.judge_factory import build_judge_model
 from evalframe.engine.langsmith_tracer import LangSmithTracer
-from evalframe.engine.metric_factory import build_metric, evaluate_metric_async
+from evalframe.engine.metric_factory import build_metric, evaluate_metric_async, is_conversational_metric
 from evalframe.engine.runner import EvalRunner, RunEventBus
-from evalframe.engine.target_adapters import TargetInvocationResult, invoke_target
+from evalframe.engine.target_adapters import TargetInvocationResult, invoke_conversation, invoke_target
 
 __all__ = [
     "EvalRunner",
@@ -22,7 +22,9 @@ __all__ = [
     "build_metric",
     "deepeval_golden_to_item",
     "evaluate_metric_async",
+    "invoke_conversation",
     "invoke_target",
+    "is_conversational_metric",
     "parse_imported_goldens",
     "synthesize_from_contexts",
     "synthesize_from_docs",

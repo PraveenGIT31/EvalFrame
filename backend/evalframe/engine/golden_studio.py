@@ -9,12 +9,12 @@ import json
 from pathlib import Path
 from typing import Any, Literal, Optional
 
-from deepeval.dataset import Golden
+from deepeval.dataset import ConversationalGolden, Golden
 from deepeval.synthesizer import Synthesizer
 
 from evalframe.config import Settings
 from evalframe.engine.judge_factory import build_judge_model
-from evalframe.models.schemas import GoldenItem, JudgeConfig, ToolCallSpec
+from evalframe.models.schemas import GoldenItem, JudgeConfig, ToolCallSpec, TurnItem
 
 
 def _to_tool_specs(raw_tools: Any) -> Optional[list[ToolCallSpec]]:
@@ -40,6 +40,7 @@ def _to_tool_specs(raw_tools: Any) -> Optional[list[ToolCallSpec]]:
 def deepeval_golden_to_item(golden: Golden) -> GoldenItem:
     """Convert a DeepEval Golden object into EvalFrame's GoldenItem schema."""
     return GoldenItem(
+        kind="single_turn",
         input=golden.input,
         expected_output=getattr(golden, "expected_output", None),
         context=getattr(golden, "context", None),
@@ -48,6 +49,35 @@ def deepeval_golden_to_item(golden: Golden) -> GoldenItem:
         tools_called=_to_tool_specs(getattr(golden, "tools_called", None)),
         expected_tools=_to_tool_specs(getattr(golden, "expected_tools", None)),
         source_file=getattr(golden, "source_file", None),
+        comments=getattr(golden, "comments", None),
+        additional_metadata=dict(getattr(golden, "additional_metadata", None) or {}),
+        custom_column_key_values=dict(getattr(golden, "custom_column_key_values", None) or {}),
+    )
+
+
+def deepeval_conversational_golden_to_item(golden: ConversationalGolden) -> GoldenItem:
+    """Convert a DeepEval ConversationalGolden into EvalFrame's GoldenItem schema."""
+    raw_turns = getattr(golden, "turns", None) or []
+    turns = [
+        TurnItem(
+            role="assistant" if str(getattr(t, "role", "user")).lower() == "assistant" else "user",
+            content=str(getattr(t, "content", "")),
+            retrieval_context=getattr(t, "retrieval_context", None),
+            tools_called=_to_tool_specs(getattr(t, "tools_called", None)),
+        )
+        for t in raw_turns
+    ]
+    scenario = getattr(golden, "scenario", None) or ""
+    return GoldenItem(
+        kind="conversational",
+        input=scenario or (turns[0].content if turns else "Conversational scenario"),
+        scenario=scenario or None,
+        expected_outcome=getattr(golden, "expected_outcome", None),
+        chatbot_role=getattr(golden, "persona", None),
+        user_description=getattr(golden, "user_description", None),
+        context=getattr(golden, "context", None),
+        expected_tools=_to_tool_specs(getattr(golden, "expected_tools", None)),
+        turns=turns or None,
         comments=getattr(golden, "comments", None),
         additional_metadata=dict(getattr(golden, "additional_metadata", None) or {}),
         custom_column_key_values=dict(getattr(golden, "custom_column_key_values", None) or {}),
@@ -66,19 +96,27 @@ async def synthesize_from_docs(
     max_goldens_per_context: int,
     judge: JudgeConfig,
     settings: Settings,
+    conversational: bool = False,
 ) -> list[GoldenItem]:
     """Generate synthetic Goldens from uploaded document paths via DeepEval Synthesizer."""
 
-    def _run() -> list[Golden]:
+    def _run() -> list[GoldenItem]:
         synthesizer = _create_synthesizer(judge, settings)
-        return synthesizer.generate_goldens_from_docs(
+        if conversational:
+            conv = synthesizer.generate_conversational_goldens_from_docs(
+                document_paths=document_paths,
+                include_expected_outcome=include_expected_output,
+                max_goldens_per_context=max_goldens_per_context,
+            )
+            return [deepeval_conversational_golden_to_item(g) for g in conv]
+        items = synthesizer.generate_goldens_from_docs(
             document_paths=document_paths,
             include_expected_output=include_expected_output,
             max_goldens_per_context=max_goldens_per_context,
         )
+        return [deepeval_golden_to_item(g) for g in items]
 
-    goldens = await asyncio.to_thread(_run)
-    return [deepeval_golden_to_item(g) for g in goldens]
+    return await asyncio.to_thread(_run)
 
 
 async def synthesize_from_contexts(
@@ -89,22 +127,34 @@ async def synthesize_from_contexts(
     source_files: Optional[list[str]],
     judge: JudgeConfig,
     settings: Settings,
+    conversational: bool = False,
 ) -> list[GoldenItem]:
     """Generate synthetic Goldens from explicit text contexts via DeepEval Synthesizer."""
 
-    def _run() -> list[Golden]:
+    def _run() -> list[GoldenItem]:
         synthesizer = _create_synthesizer(judge, settings)
-        kwargs: dict[str, Any] = {
+        if conversational:
+            kwargs: dict[str, Any] = {
+                "contexts": contexts,
+                "include_expected_outcome": include_expected_output,
+                "max_goldens_per_context": max_goldens_per_context,
+            }
+            if source_files and len(source_files) == len(contexts):
+                kwargs["source_files"] = source_files
+            conv = synthesizer.generate_conversational_goldens_from_contexts(**kwargs)
+            return [deepeval_conversational_golden_to_item(g) for g in conv]
+
+        kwargs = {
             "contexts": contexts,
             "include_expected_output": include_expected_output,
             "max_goldens_per_context": max_goldens_per_context,
         }
         if source_files and len(source_files) == len(contexts):
             kwargs["source_files"] = source_files
-        return synthesizer.generate_goldens_from_contexts(**kwargs)
+        items = synthesizer.generate_goldens_from_contexts(**kwargs)
+        return [deepeval_golden_to_item(g) for g in items]
 
-    goldens = await asyncio.to_thread(_run)
-    return [deepeval_golden_to_item(g) for g in goldens]
+    return await asyncio.to_thread(_run)
 
 
 async def synthesize_from_scratch(
@@ -117,10 +167,11 @@ async def synthesize_from_scratch(
     include_expected_output: bool,
     judge: JudgeConfig,
     settings: Settings,
+    conversational: bool = False,
 ) -> list[GoldenItem]:
     """Generate synthetic Goldens from scratch via DeepEval Synthesizer."""
 
-    def _run() -> list[Golden]:
+    def _run() -> list[GoldenItem]:
         from deepeval.synthesizer.config import StylingConfig
 
         styling_kwargs = {
@@ -141,13 +192,18 @@ async def synthesize_from_scratch(
             if styling_kwargs
             else _create_synthesizer(judge, settings)
         )
-        return synthesizer.generate_goldens_from_scratch(
+        if conversational:
+            conv = synthesizer.generate_conversational_goldens_from_scratch(
+                num_goldens=num_goldens,
+            )
+            return [deepeval_conversational_golden_to_item(g) for g in conv]
+        items = synthesizer.generate_goldens_from_scratch(
             num_goldens=num_goldens,
             include_expected_output=include_expected_output,
         )
+        return [deepeval_golden_to_item(g) for g in items]
 
-    goldens = await asyncio.to_thread(_run)
-    return [deepeval_golden_to_item(g) for g in goldens]
+    return await asyncio.to_thread(_run)
 
 
 def _coerce_string_list(value: Any) -> Optional[list[str]]:
@@ -191,6 +247,23 @@ def _coerce_tools(value: Any) -> Optional[list[ToolCallSpec]]:
     return None
 
 
+def _coerce_turns(value: Any) -> Optional[list[TurnItem]]:
+    if not value:
+        return None
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError:
+            return None
+    if isinstance(value, list):
+        out: list[TurnItem] = []
+        for item in value:
+            if isinstance(item, dict) and "content" in item:
+                out.append(TurnItem.model_validate(item))
+        return out or None
+    return None
+
+
 def _map_row_to_golden(row: dict[str, Any], column_mapping: dict[str, str]) -> GoldenItem:
     """Map an arbitrary dict row into GoldenItem using optional column_mapping (`golden_field: source_col`)."""
     def pick(field_name: str, *fallbacks: str) -> Any:
@@ -203,8 +276,10 @@ def _map_row_to_golden(row: dict[str, Any], column_mapping: dict[str, str]) -> G
         return None
 
     input_val = pick("input", "question", "prompt", "query", "user_input")
-    if not input_val or not str(input_val).strip():
-        raise ValueError("Row is missing required 'input' field (or mapped equivalent).")
+    scenario_val = pick("scenario")
+    turns_val = _coerce_turns(pick("turns", "messages", "conversation"))
+    if (not input_val or not str(input_val).strip()) and not turns_val and not scenario_val:
+        raise ValueError("Row is missing required 'input', 'turns', or 'scenario' field.")
 
     expected_val = pick("expected_output", "expected", "answer", "ground_truth", "reference")
     actual_val = pick("actual_output", "output", "response", "prediction")
@@ -212,18 +287,27 @@ def _map_row_to_golden(row: dict[str, Any], column_mapping: dict[str, str]) -> G
     ret_ctx_val = pick("retrieval_context", "retrieved_contexts")
     tools_called_val = pick("tools_called")
     expected_tools_val = pick("expected_tools")
+    expected_outcome_val = pick("expected_outcome")
+    chatbot_role_val = pick("chatbot_role", "persona")
+    user_desc_val = pick("user_description")
     source_file = pick("source_file", "source")
     comments = pick("comments", "notes")
     item_id = pick("id")
 
     kwargs: dict[str, Any] = {
-        "input": str(input_val).strip(),
+        "kind": "conversational" if (turns_val or scenario_val) else "single_turn",
+        "input": str(input_val).strip() if input_val else str(scenario_val or (turns_val[0].content if turns_val else "")),
         "expected_output": str(expected_val) if expected_val is not None else None,
         "actual_output": str(actual_val) if actual_val is not None else None,
         "context": _coerce_string_list(ctx_val),
         "retrieval_context": _coerce_string_list(ret_ctx_val),
         "tools_called": _coerce_tools(tools_called_val),
         "expected_tools": _coerce_tools(expected_tools_val),
+        "scenario": str(scenario_val) if scenario_val is not None else None,
+        "expected_outcome": str(expected_outcome_val) if expected_outcome_val is not None else None,
+        "chatbot_role": str(chatbot_role_val) if chatbot_role_val is not None else None,
+        "user_description": str(user_desc_val) if user_desc_val is not None else None,
+        "turns": turns_val,
         "source_file": str(source_file) if source_file is not None else None,
         "comments": str(comments) if comments is not None else None,
     }

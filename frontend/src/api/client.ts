@@ -67,6 +67,7 @@ export const api = {
     contexts: string[][];
     include_expected_output: boolean;
     max_goldens_per_context: number;
+    conversational?: boolean;
     judge: JudgeConfig;
   }) =>
     request<{ goldens: GoldenItem[]; detected_columns: string[] }>("/goldens/synthesize/contexts", {
@@ -80,6 +81,7 @@ export const api = {
     input_format?: string;
     expected_output_format?: string;
     include_expected_output: boolean;
+    conversational?: boolean;
     judge: JudgeConfig;
   }) =>
     request<{ goldens: GoldenItem[]; detected_columns: string[] }>("/goldens/synthesize/scratch", {

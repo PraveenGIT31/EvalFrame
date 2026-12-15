@@ -20,6 +20,7 @@ export const GoldenStudioPage: React.FC = () => {
   const [model, setModel] = useState("gpt-4o-mini");
   const [baseUrl, setBaseUrl] = useState("");
   const [includeExpected, setIncludeExpected] = useState(true);
+  const [conversational, setConversational] = useState(false);
   const [maxPerContext, setMaxPerContext] = useState(2);
 
   // Docs tab
@@ -67,6 +68,7 @@ export const GoldenStudioPage: React.FC = () => {
       fd.append("max_goldens_per_context", String(maxPerContext));
       fd.append("judge_provider", provider);
       fd.append("judge_model", model);
+      fd.append("conversational", String(conversational));
       if (baseUrl) fd.append("judge_base_url", baseUrl);
       const res = await api.synthesizeFromDocs(fd);
       setStaged((prev) => [...prev, ...res.goldens]);
@@ -99,6 +101,7 @@ export const GoldenStudioPage: React.FC = () => {
         contexts: blocks,
         include_expected_output: includeExpected,
         max_goldens_per_context: maxPerContext,
+        conversational,
         judge: { provider, model, temperature: 0, base_url: baseUrl || undefined },
       });
       setStaged((prev) => [...prev, ...res.goldens]);
@@ -119,6 +122,7 @@ export const GoldenStudioPage: React.FC = () => {
         scenario: scenario || undefined,
         task: task || undefined,
         include_expected_output: includeExpected,
+        conversational,
         judge: { provider, model, temperature: 0, base_url: baseUrl || undefined },
       });
       setStaged((prev) => [...prev, ...res.goldens]);
@@ -254,7 +258,7 @@ export const GoldenStudioPage: React.FC = () => {
               className="w-full rounded-lg bg-slate-950 border border-slate-800 px-2.5 py-1.5 text-xs"
             />
           </div>
-          <div className="flex items-end pb-1.5">
+          <div className="flex flex-col gap-1.5 justify-end pb-1">
             <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
               <input
                 type="checkbox"
@@ -262,7 +266,16 @@ export const GoldenStudioPage: React.FC = () => {
                 onChange={(e) => setIncludeExpected(e.target.checked)}
                 className="rounded border-slate-700 bg-slate-950"
               />
-              Generate expected_output
+              Generate expected output
+            </label>
+            <label className="inline-flex items-center gap-2 text-xs text-indigo-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={conversational}
+                onChange={(e) => setConversational(e.target.checked)}
+                className="rounded border-slate-700 bg-slate-950"
+              />
+              Multi-turn (Conversational)
             </label>
           </div>
         </div>

@@ -1,27 +1,43 @@
-"""Factory and async execution helpers for DeepEval metrics."""
+"""Factory and async execution helpers for DeepEval single-turn, agentic, and conversational metrics."""
 
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import Any, Union
 
 from deepeval.metrics import (
     AnswerRelevancyMetric,
+    ArgumentCorrectnessMetric,
     BiasMetric,
     ContextualPrecisionMetric,
     ContextualRecallMetric,
     ContextualRelevancyMetric,
+    ConversationCompletenessMetric,
+    ConversationToolCorrectnessMetric,
+    ConversationalGEval,
     FaithfulnessMetric,
     GEval,
     HallucinationMetric,
+    KnowledgeRetentionMetric,
+    PlanAdherenceMetric,
+    PlanQualityMetric,
+    RoleAdherenceMetric,
+    StepEfficiencyMetric,
+    TaskCompletionMetric,
     ToolCorrectnessMetric,
     ToxicityMetric,
+    TurnRelevancyMetric,
 )
-from deepeval.test_case import LLMTestCase, SingleTurnParams
+from deepeval.test_case import (
+    ConversationalTestCase,
+    LLMTestCase,
+    MultiTurnParams,
+    SingleTurnParams,
+)
 
 from evalframe.models.schemas import MetricConfig, MetricScoreDTO, MetricType
 
-_PARAM_MAP: dict[str, SingleTurnParams] = {
+_SINGLE_PARAM_MAP: dict[str, SingleTurnParams] = {
     "input": SingleTurnParams.INPUT,
     "actual_output": SingleTurnParams.ACTUAL_OUTPUT,
     "expected_output": SingleTurnParams.EXPECTED_OUTPUT,
@@ -30,6 +46,33 @@ _PARAM_MAP: dict[str, SingleTurnParams] = {
     "tools_called": SingleTurnParams.TOOLS_CALLED,
     "expected_tools": SingleTurnParams.EXPECTED_TOOLS,
 }
+
+_MULTI_PARAM_MAP: dict[str, MultiTurnParams] = {
+    "role": MultiTurnParams.ROLE,
+    "content": MultiTurnParams.CONTENT,
+    "scenario": MultiTurnParams.SCENARIO,
+    "expected_outcome": MultiTurnParams.EXPECTED_OUTCOME,
+    "context": MultiTurnParams.CONTEXT,
+    "user_description": MultiTurnParams.USER_DESCRIPTION,
+    "retrieval_context": MultiTurnParams.RETRIEVAL_CONTEXT,
+    "chatbot_role": MultiTurnParams.CHATBOT_ROLE,
+    "tools_called": MultiTurnParams.TOOLS_CALLED,
+    "expected_tools": MultiTurnParams.EXPECTED_TOOLS,
+}
+
+CONVERSATIONAL_METRIC_TYPES: set[MetricType] = {
+    MetricType.CONVERSATION_COMPLETENESS,
+    MetricType.ROLE_ADHERENCE,
+    MetricType.KNOWLEDGE_RETENTION,
+    MetricType.TURN_RELEVANCY,
+    MetricType.CONVERSATION_TOOL_CORRECTNESS,
+    MetricType.CONVERSATIONAL_G_EVAL,
+}
+
+
+def is_conversational_metric(metric_type: MetricType) -> bool:
+    """Return True if the metric evaluates a DeepEval ConversationalTestCase."""
+    return metric_type in CONVERSATIONAL_METRIC_TYPES
 
 
 def build_metric(config: MetricConfig, judge_model: Any) -> Any:
@@ -41,6 +84,7 @@ def build_metric(config: MetricConfig, judge_model: Any) -> Any:
         "strict_mode": config.strict_mode,
     }
 
+    # --- Single-turn RAG & Quality/Safety ---
     if config.type == MetricType.ANSWER_RELEVANCY:
         return AnswerRelevancyMetric(**common_kwargs)
     if config.type == MetricType.FAITHFULNESS:
@@ -57,18 +101,33 @@ def build_metric(config: MetricConfig, judge_model: Any) -> Any:
         return BiasMetric(**common_kwargs)
     if config.type == MetricType.TOXICITY:
         return ToxicityMetric(**common_kwargs)
+
+    # --- Agentic (Single-turn) ---
     if config.type == MetricType.TOOL_CORRECTNESS:
-        return ToolCorrectnessMetric(
+        return ToolCorrectnessMetric(**common_kwargs)
+    if config.type == MetricType.TASK_COMPLETION:
+        return TaskCompletionMetric(
             threshold=config.threshold,
+            task=config.task or config.criteria,
             model=judge_model,
             include_reason=config.include_reason,
             strict_mode=config.strict_mode,
         )
+    if config.type == MetricType.ARGUMENT_CORRECTNESS:
+        return ArgumentCorrectnessMetric(**common_kwargs)
+    if config.type == MetricType.STEP_EFFICIENCY:
+        return StepEfficiencyMetric(**common_kwargs)
+    if config.type == MetricType.PLAN_QUALITY:
+        return PlanQualityMetric(**common_kwargs)
+    if config.type == MetricType.PLAN_ADHERENCE:
+        return PlanAdherenceMetric(**common_kwargs)
+
+    # --- Custom Single-turn G-Eval ---
     if config.type == MetricType.G_EVAL:
         eval_params = [
-            _PARAM_MAP[p]
+            _SINGLE_PARAM_MAP[p]
             for p in config.evaluation_params
-            if p in _PARAM_MAP
+            if p in _SINGLE_PARAM_MAP
         ]
         if not eval_params:
             eval_params = [SingleTurnParams.INPUT, SingleTurnParams.ACTUAL_OUTPUT]
@@ -86,13 +145,49 @@ def build_metric(config: MetricConfig, judge_model: Any) -> Any:
             geval_kwargs["criteria"] = config.criteria
         return GEval(**geval_kwargs)
 
+    # --- Multi-turn / Conversational ---
+    if config.type == MetricType.CONVERSATION_COMPLETENESS:
+        return ConversationCompletenessMetric(**common_kwargs)
+    if config.type == MetricType.ROLE_ADHERENCE:
+        return RoleAdherenceMetric(**common_kwargs)
+    if config.type == MetricType.KNOWLEDGE_RETENTION:
+        return KnowledgeRetentionMetric(**common_kwargs)
+    if config.type == MetricType.TURN_RELEVANCY:
+        return TurnRelevancyMetric(**common_kwargs)
+    if config.type == MetricType.CONVERSATION_TOOL_CORRECTNESS:
+        return ConversationToolCorrectnessMetric(
+            threshold=config.threshold,
+            include_reason=config.include_reason,
+            strict_mode=config.strict_mode,
+        )
+    if config.type == MetricType.CONVERSATIONAL_G_EVAL:
+        multi_params = [
+            _MULTI_PARAM_MAP[p]
+            for p in config.evaluation_params
+            if p in _MULTI_PARAM_MAP
+        ]
+        if not multi_params:
+            multi_params = [MultiTurnParams.ROLE, MultiTurnParams.CONTENT]
+        cgeval_kwargs: dict[str, Any] = {
+            "name": config.name or "Conversational G-Eval",
+            "evaluation_params": multi_params,
+            "threshold": config.threshold,
+            "model": judge_model,
+            "strict_mode": config.strict_mode,
+        }
+        if config.evaluation_steps:
+            cgeval_kwargs["evaluation_steps"] = config.evaluation_steps
+        else:
+            cgeval_kwargs["criteria"] = config.criteria
+        return ConversationalGEval(**cgeval_kwargs)
+
     raise ValueError(f"Unsupported metric type: {config.type}")
 
 
 async def evaluate_metric_async(
     config: MetricConfig,
     metric_instance: Any,
-    test_case: LLMTestCase,
+    test_case: Union[LLMTestCase, ConversationalTestCase],
 ) -> MetricScoreDTO:
     """Measure a single DeepEval metric asynchronously with error isolation."""
     try:

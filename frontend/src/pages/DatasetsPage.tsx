@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Download, Plus, Save, Sparkles, Trash2 } from "lucide-react";
+import { Download, MessageSquare, Plus, Save, Sparkles, Trash2 } from "lucide-react";
 import { api } from "../api/client";
+import { ToolCallsEditor } from "../components/ToolCallsEditor";
+import { TurnsEditor } from "../components/TurnsEditor";
 import type { DatasetFile, DatasetSummary, GoldenItem } from "../types";
 
 export const DatasetsPage: React.FC = () => {
@@ -42,18 +44,31 @@ export const DatasetsPage: React.FC = () => {
     setSelected({ ...selected, goldens: next });
   };
 
-  const addGolden = () => {
+  const addGolden = (kind: "single_turn" | "conversational" = "single_turn") => {
     if (!selected) return;
     setSelected({
       ...selected,
       goldens: [
         ...selected.goldens,
-        {
-          id: Math.random().toString(36).slice(2, 10),
-          input: "",
-          expected_output: "",
-          context: [],
-        },
+        kind === "conversational"
+          ? {
+              id: Math.random().toString(36).slice(2, 10),
+              kind: "conversational",
+              input: "",
+              scenario: "",
+              expected_outcome: "",
+              turns: [{ role: "user", content: "" }],
+              expected_tools: [],
+            }
+          : {
+              id: Math.random().toString(36).slice(2, 10),
+              kind: "single_turn",
+              input: "",
+              expected_output: "",
+              context: [],
+              expected_tools: [],
+              tools_called: [],
+            },
       ],
     });
   };
@@ -76,7 +91,9 @@ export const DatasetsPage: React.FC = () => {
         name: selected.name,
         description: selected.description,
         tags: selected.tags,
-        goldens: selected.goldens.filter((g) => g.input.trim().length > 0),
+        goldens: selected.goldens.filter(
+          (g) => g.input.trim().length > 0 || (g.turns && g.turns.length > 0) || (g.scenario && g.scenario.trim().length > 0)
+        ),
         format: "yaml",
       });
       setSelected(saved);
@@ -164,10 +181,17 @@ export const DatasetsPage: React.FC = () => {
                   </a>
                   <button
                     type="button"
-                    onClick={addGolden}
+                    onClick={() => addGolden("single_turn")}
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700"
                   >
                     <Plus className="w-3.5 h-3.5" /> Add Golden
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => addGolden("conversational")}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-950/60 hover:bg-indigo-900/60 text-xs text-indigo-200 border border-indigo-500/30"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" /> Add Multi-Turn
                   </button>
                   <button
                     type="button"
@@ -201,9 +225,23 @@ export const DatasetsPage: React.FC = () => {
                     className="rounded-lg border border-slate-800 bg-slate-950/70 p-3.5 space-y-2"
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-mono text-indigo-300">
-                        #{idx + 1} · {g.id}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-mono text-indigo-300">
+                          #{idx + 1} · {g.id}
+                        </span>
+                        <select
+                          value={g.kind || (g.turns?.length ? "conversational" : "single_turn")}
+                          onChange={(e) =>
+                            updateGolden(idx, {
+                              kind: e.target.value as "single_turn" | "conversational",
+                            })
+                          }
+                          className="rounded bg-slate-900 border border-slate-800 px-2 py-0.5 text-[11px] text-slate-300"
+                        >
+                          <option value="single_turn">Single-Turn</option>
+                          <option value="conversational">Multi-Turn</option>
+                        </select>
+                      </div>
                       <button
                         type="button"
                         onClick={() => removeGolden(idx)}
@@ -212,60 +250,94 @@ export const DatasetsPage: React.FC = () => {
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                      <div>
-                        <label className="block text-[11px] text-slate-400 mb-1">Input</label>
-                        <textarea
-                          rows={2}
-                          value={g.input}
-                          onChange={(e) => updateGolden(idx, { input: e.target.value })}
-                          className="w-full rounded bg-slate-900 border border-slate-800 px-2.5 py-1.5 text-xs"
+                    {(g.kind === "conversational" || (g.turns && g.turns.length > 0)) ? (
+                      <div className="space-y-2.5">
+                        <TurnsEditor
+                          golden={g}
+                          onChange={(patch) => updateGolden(idx, patch)}
                         />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] text-slate-400 mb-1">
-                          Expected Output
-                        </label>
-                        <textarea
-                          rows={2}
-                          value={g.expected_output || ""}
-                          onChange={(e) =>
-                            updateGolden(idx, { expected_output: e.target.value || null })
+                        <ToolCallsEditor
+                          label="Expected Tools (Agent)"
+                          tools={g.expected_tools || []}
+                          onChange={(tools) =>
+                            updateGolden(idx, { expected_tools: tools.length ? tools : null })
                           }
-                          className="w-full rounded bg-slate-900 border border-slate-800 px-2.5 py-1.5 text-xs"
                         />
                       </div>
-                      <div>
-                        <label className="block text-[11px] text-slate-400 mb-1">
-                          Context (one chunk per line)
-                        </label>
-                        <textarea
-                          rows={2}
-                          value={(g.context || []).join("\n")}
-                          onChange={(e) =>
-                            updateGolden(idx, {
-                              context: e.target.value
-                                ? e.target.value.split("\n").filter((l) => l.trim())
-                                : [],
-                            })
-                          }
-                          className="w-full rounded bg-slate-900 border border-slate-800 px-2.5 py-1.5 text-xs font-mono"
-                        />
+                    ) : (
+                      <div className="space-y-2.5">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-[11px] text-slate-400 mb-1">Input</label>
+                            <textarea
+                              rows={2}
+                              value={g.input}
+                              onChange={(e) => updateGolden(idx, { input: e.target.value })}
+                              className="w-full rounded bg-slate-900 border border-slate-800 px-2.5 py-1.5 text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] text-slate-400 mb-1">
+                              Expected Output
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={g.expected_output || ""}
+                              onChange={(e) =>
+                                updateGolden(idx, { expected_output: e.target.value || null })
+                              }
+                              className="w-full rounded bg-slate-900 border border-slate-800 px-2.5 py-1.5 text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] text-slate-400 mb-1">
+                              Context (one chunk per line)
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={(g.context || []).join("\n")}
+                              onChange={(e) =>
+                                updateGolden(idx, {
+                                  context: e.target.value
+                                    ? e.target.value.split("\n").filter((l) => l.trim())
+                                    : [],
+                                })
+                              }
+                              className="w-full rounded bg-slate-900 border border-slate-800 px-2.5 py-1.5 text-xs font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] text-slate-400 mb-1">
+                              Actual Output (optional static output)
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={g.actual_output || ""}
+                              onChange={(e) =>
+                                updateGolden(idx, { actual_output: e.target.value || null })
+                              }
+                              className="w-full rounded bg-slate-900 border border-slate-800 px-2.5 py-1.5 text-xs"
+                            />
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                          <ToolCallsEditor
+                            label="Expected Tools (Agent)"
+                            tools={g.expected_tools || []}
+                            onChange={(tools) =>
+                              updateGolden(idx, { expected_tools: tools.length ? tools : null })
+                            }
+                          />
+                          <ToolCallsEditor
+                            label="Tools Called (optional static)"
+                            tools={g.tools_called || []}
+                            onChange={(tools) =>
+                              updateGolden(idx, { tools_called: tools.length ? tools : null })
+                            }
+                          />
+                        </div>
                       </div>
-                      <div>
-                        <label className="block text-[11px] text-slate-400 mb-1">
-                          Actual Output (optional static output)
-                        </label>
-                        <textarea
-                          rows={2}
-                          value={g.actual_output || ""}
-                          onChange={(e) =>
-                            updateGolden(idx, { actual_output: e.target.value || null })
-                          }
-                          className="w-full rounded bg-slate-900 border border-slate-800 px-2.5 py-1.5 text-xs"
-                        />
-                      </div>
-                    </div>
+                    )}
                   </div>
                 ))}
               </div>

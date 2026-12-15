@@ -1,0 +1,36 @@
+id: sample_agent_suite
+name: Sample Agent Multi-Turn Suite
+description: Evaluates examples/sample_support_agent.py with DeepEval agentic + conversational metrics.
+dataset_id: sample_agent_multiturn
+target:
+  type: python_callable
+  callable_ref: examples/sample_support_agent.py:support_agent
+judge:
+  provider: openai
+  model: gpt-4o-mini
+  temperature: 0.0
+metrics:
+  - id: m_conv_comp
+    type: conversation_completeness
+    threshold: 0.7
+    include_reason: true
+  - id: m_role
+    type: role_adherence
+    threshold: 0.7
+    include_reason: true
+  - id: m_task
+    type: task_completion
+    threshold: 0.7
+    include_reason: true
+    task: Check order #1042 status and initiate a refund.
+  - id: m_conv_tools
+    type: conversation_tool_correctness
+    threshold: 0.7
+    include_reason: true
+concurrency: 2
+langsmith_enabled: true
+tags:
+  - sample
+  - agent
+created_at: "2026-12-15T18:20:00Z"
+updated_at: "2026-12-15T18:20:00Z"

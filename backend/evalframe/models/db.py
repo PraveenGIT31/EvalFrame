@@ -55,6 +55,7 @@ class CaseResult(SQLModel, table=True):
     retrieval_context_json: str = "[]"
     tools_called_json: str = "[]"
     expected_tools_json: str = "[]"
+    turns_json: str = "[]"
     passed: bool = False
     latency_ms: Optional[float] = None
     error: Optional[str] = None

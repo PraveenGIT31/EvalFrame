@@ -1,7 +1,9 @@
 import React, { useState } from "react";
-import { Check, Plus, Trash2 } from "lucide-react";
+import { Check, MessageSquare, Plus, Trash2 } from "lucide-react";
 import { api } from "../api/client";
 import type { DatasetSummary, GoldenItem } from "../types";
+import { ToolCallsEditor } from "./ToolCallsEditor";
+import { TurnsEditor } from "./TurnsEditor";
 
 interface Props {
   goldens: GoldenItem[];
@@ -34,24 +36,39 @@ export const GoldenStagingGrid: React.FC<Props> = ({
     onChange(goldens.filter((_, i) => i !== idx));
   };
 
-  const addBlankRow = () => {
+  const addBlankRow = (kind: "single_turn" | "conversational" = "single_turn") => {
     onChange([
       ...goldens,
-      {
-        id: Math.random().toString(36).slice(2, 10),
-        input: "",
-        expected_output: "",
-        context: [],
-      },
+      kind === "conversational"
+        ? {
+            id: Math.random().toString(36).slice(2, 10),
+            kind: "conversational",
+            input: "",
+            scenario: "",
+            expected_outcome: "",
+            turns: [{ role: "user", content: "" }],
+            expected_tools: [],
+          }
+        : {
+            id: Math.random().toString(36).slice(2, 10),
+            kind: "single_turn",
+            input: "",
+            expected_output: "",
+            context: [],
+            expected_tools: [],
+            tools_called: [],
+          },
     ]);
   };
 
   const handleSave = async () => {
     setError(null);
     setSavedMsg(null);
-    const valid = goldens.filter((g) => g.input.trim().length > 0);
+    const valid = goldens.filter(
+      (g) => g.input.trim().length > 0 || (g.turns && g.turns.length > 0) || (g.scenario && g.scenario.trim().length > 0)
+    );
     if (valid.length === 0) {
-      setError("Add at least one Golden with a non-empty input before saving.");
+      setError("Add at least one Golden with an input, scenario, or turns before saving.");
       return;
     }
     setSaving(true);
@@ -95,14 +112,24 @@ export const GoldenStagingGrid: React.FC<Props> = ({
             Review, edit, or discard staged Goldens before persisting to Git-tracked YAML.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={addBlankRow}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          Add Manual Golden
-        </button>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => addBlankRow("single_turn")}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add Single-Turn
+          </button>
+          <button
+            type="button"
+            onClick={() => addBlankRow("conversational")}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-950/60 hover:bg-indigo-900/60 text-xs font-medium text-indigo-200 border border-indigo-500/30"
+          >
+            <MessageSquare className="w-3.5 h-3.5" />
+            Add Multi-Turn
+          </button>
+        </div>
       </div>
 
       {goldens.length === 0 ? (
@@ -116,10 +143,24 @@ export const GoldenStagingGrid: React.FC<Props> = ({
               key={g.id || idx}
               className="rounded-lg border border-slate-800 bg-slate-950/70 p-3.5 space-y-2.5"
             >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-mono text-indigo-300">
-                  #{idx + 1} · {g.id} {g.source_file ? `· ${g.source_file}` : ""}
-                </span>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-mono text-indigo-300">
+                    #{idx + 1} · {g.id} {g.source_file ? `· ${g.source_file}` : ""}
+                  </span>
+                  <select
+                    value={g.kind || (g.turns?.length ? "conversational" : "single_turn")}
+                    onChange={(e) =>
+                      updateRow(idx, {
+                        kind: e.target.value as "single_turn" | "conversational",
+                      })
+                    }
+                    className="rounded bg-slate-900 border border-slate-800 px-2 py-0.5 text-[11px] text-slate-300"
+                  >
+                    <option value="single_turn">Single-Turn</option>
+                    <option value="conversational">Multi-Turn</option>
+                  </select>
+                </div>
                 <button
                   type="button"
                   onClick={() => removeRow(idx)}
@@ -129,62 +170,94 @@ export const GoldenStagingGrid: React.FC<Props> = ({
                   <Trash2 className="w-4 h-4" />
                 </button>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-medium text-slate-400 mb-1">
-                    Input *
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={g.input}
-                    onChange={(e) => updateRow(idx, { input: e.target.value })}
-                    className="w-full rounded-lg bg-slate-900 border border-slate-800 px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-indigo-500"
-                    placeholder="User prompt / question..."
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-medium text-slate-400 mb-1">
-                    Expected Output
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={g.expected_output || ""}
-                    onChange={(e) => updateRow(idx, { expected_output: e.target.value || null })}
-                    className="w-full rounded-lg bg-slate-900 border border-slate-800 px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-indigo-500"
-                    placeholder="Reference ground-truth answer..."
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-medium text-slate-400 mb-1">
-                    Context (one chunk per line)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={(g.context || []).join("\n")}
-                    onChange={(e) =>
-                      updateRow(idx, {
-                        context: e.target.value
-                          ? e.target.value.split("\n").filter((l) => l.trim())
-                          : [],
-                      })
+
+              {(g.kind === "conversational" || (g.turns && g.turns.length > 0)) ? (
+                <div className="space-y-2.5">
+                  <TurnsEditor golden={g} onChange={(patch) => updateRow(idx, patch)} />
+                  <ToolCallsEditor
+                    label="Expected Tools (Agent)"
+                    tools={g.expected_tools || []}
+                    onChange={(tools) =>
+                      updateRow(idx, { expected_tools: tools.length ? tools : null })
                     }
-                    className="w-full rounded-lg bg-slate-900 border border-slate-800 px-2.5 py-1.5 text-xs font-mono text-slate-200 focus:outline-none focus:border-indigo-500"
-                    placeholder="Ground-truth context chunks..."
                   />
                 </div>
-                <div>
-                  <label className="block text-[11px] font-medium text-slate-400 mb-1">
-                    Actual Output (optional, for static mode)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={g.actual_output || ""}
-                    onChange={(e) => updateRow(idx, { actual_output: e.target.value || null })}
-                    className="w-full rounded-lg bg-slate-900 border border-slate-800 px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-indigo-500"
-                    placeholder="Leave empty when evaluating a live Target Adapter..."
-                  />
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                        Input *
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={g.input}
+                        onChange={(e) => updateRow(idx, { input: e.target.value })}
+                        className="w-full rounded-lg bg-slate-900 border border-slate-800 px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-indigo-500"
+                        placeholder="User prompt / question..."
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                        Expected Output
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={g.expected_output || ""}
+                        onChange={(e) => updateRow(idx, { expected_output: e.target.value || null })}
+                        className="w-full rounded-lg bg-slate-900 border border-slate-800 px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-indigo-500"
+                        placeholder="Reference ground-truth answer..."
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                        Context (one chunk per line)
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={(g.context || []).join("\n")}
+                        onChange={(e) =>
+                          updateRow(idx, {
+                            context: e.target.value
+                              ? e.target.value.split("\n").filter((l) => l.trim())
+                              : [],
+                          })
+                        }
+                        className="w-full rounded-lg bg-slate-900 border border-slate-800 px-2.5 py-1.5 text-xs font-mono text-slate-200 focus:outline-none focus:border-indigo-500"
+                        placeholder="Ground-truth context chunks..."
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                        Actual Output (optional, for static mode)
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={g.actual_output || ""}
+                        onChange={(e) => updateRow(idx, { actual_output: e.target.value || null })}
+                        className="w-full rounded-lg bg-slate-900 border border-slate-800 px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-indigo-500"
+                        placeholder="Leave empty when evaluating a live Target Adapter..."
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <ToolCallsEditor
+                      label="Expected Tools (Agent)"
+                      tools={g.expected_tools || []}
+                      onChange={(tools) =>
+                        updateRow(idx, { expected_tools: tools.length ? tools : null })
+                      }
+                    />
+                    <ToolCallsEditor
+                      label="Tools Called (optional static)"
+                      tools={g.tools_called || []}
+                      onChange={(tools) =>
+                        updateRow(idx, { tools_called: tools.length ? tools : null })
+                      }
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           ))}
         </div>

@@ -26,6 +26,7 @@ from evalframe.models.schemas import (
     TargetConfig,
     TargetType,
     ToolCallSpec,
+    TurnItem,
 )
 
 __all__ = [

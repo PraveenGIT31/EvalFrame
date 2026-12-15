@@ -45,6 +45,7 @@ async def synthesize_goldens_from_docs(
     judge_provider: JudgeProvider = Form(default=JudgeProvider.OPENAI),
     judge_model: str = Form(default="gpt-4o-mini"),
     judge_base_url: Optional[str] = Form(default=None),
+    conversational: bool = Form(default=False),
     settings: Settings = Depends(get_settings_dep),
 ) -> GoldenPreviewResponse:
     if not files:
@@ -76,6 +77,7 @@ async def synthesize_goldens_from_docs(
             max_goldens_per_context=max_goldens_per_context,
             judge=judge,
             settings=settings,
+            conversational=conversational,
         )
         return GoldenPreviewResponse(goldens=goldens)
     except HTTPException:
@@ -99,6 +101,7 @@ async def synthesize_goldens_from_contexts_route(
             source_files=payload.source_files,
             judge=payload.judge,
             settings=settings,
+            conversational=payload.conversational,
         )
         return GoldenPreviewResponse(goldens=goldens)
     except Exception as exc:
@@ -120,6 +123,7 @@ async def synthesize_goldens_from_scratch_route(
             include_expected_output=payload.include_expected_output,
             judge=payload.judge,
             settings=settings,
+            conversational=payload.conversational,
         )
         return GoldenPreviewResponse(goldens=goldens)
     except Exception as exc:
