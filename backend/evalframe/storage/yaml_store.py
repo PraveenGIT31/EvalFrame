@@ -151,6 +151,31 @@ class YamlStore:
         )
         return self.save_dataset(updated)
 
+    def upsert_golden(self, dataset_id: str, golden: GoldenItem) -> DatasetFile:
+        """Update an existing Golden in-place by ID, or append if not found."""
+        existing = self.get_dataset(dataset_id)
+        path = _find_item_file(self.datasets_dir, dataset_id)
+        fmt: Literal["yaml", "json"] = "json" if path and path.suffix.lower() == ".json" else "yaml"
+        replaced = False
+        new_goldens: list[GoldenItem] = []
+        for g in existing.goldens:
+            if g.id == golden.id:
+                new_goldens.append(golden)
+                replaced = True
+            else:
+                new_goldens.append(g)
+        if not replaced:
+            new_goldens.append(golden)
+        updated = DatasetCreate(
+            id=existing.id,
+            name=existing.name,
+            description=existing.description,
+            tags=existing.tags,
+            goldens=new_goldens,
+            format=fmt,
+        )
+        return self.save_dataset(updated)
+
     def delete_dataset(self, dataset_id: str) -> None:
         path = _find_item_file(self.datasets_dir, dataset_id)
         if not path:

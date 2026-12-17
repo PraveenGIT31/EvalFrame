@@ -2,17 +2,21 @@
 
 from evalframe.models.db import CaseResult, EvalRun, MetricScoreRecord
 from evalframe.models.schemas import (
+    CaseRefineGoldenRequest,
     CaseResultDTO,
+    CaseReviewRequest,
     ComparisonDeltaDTO,
     DatasetCreate,
     DatasetFile,
     DatasetSummary,
-    GoldenItem,
-    GoldenSynthesisScratchRequest,
-    GoldenSynthesisContextsRequest,
     GoldenImportPreviewRequest,
+    GoldenItem,
+    GoldenRefinementRequest,
+    GoldenSynthesisContextsRequest,
+    GoldenSynthesisScratchRequest,
     JudgeConfig,
     JudgeProvider,
+    LangSmithImportRequest,
     MetricConfig,
     MetricScoreDTO,
     MetricType,
@@ -30,8 +34,10 @@ from evalframe.models.schemas import (
 )
 
 __all__ = [
+    "CaseRefineGoldenRequest",
     "CaseResult",
     "CaseResultDTO",
+    "CaseReviewRequest",
     "ComparisonDeltaDTO",
     "DatasetCreate",
     "DatasetFile",
@@ -39,10 +45,12 @@ __all__ = [
     "EvalRun",
     "GoldenImportPreviewRequest",
     "GoldenItem",
+    "GoldenRefinementRequest",
     "GoldenSynthesisContextsRequest",
     "GoldenSynthesisScratchRequest",
     "JudgeConfig",
     "JudgeProvider",
+    "LangSmithImportRequest",
     "MetricConfig",
     "MetricScoreDTO",
     "MetricScoreRecord",
@@ -57,4 +65,5 @@ __all__ = [
     "TargetConfig",
     "TargetType",
     "ToolCallSpec",
+    "TurnItem",
 ]

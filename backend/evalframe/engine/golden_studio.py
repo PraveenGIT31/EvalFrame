@@ -14,7 +14,13 @@ from deepeval.synthesizer import Synthesizer
 
 from evalframe.config import Settings
 from evalframe.engine.judge_factory import build_judge_model
-from evalframe.models.schemas import GoldenItem, JudgeConfig, ToolCallSpec, TurnItem
+from evalframe.models.schemas import (
+    CaseResultDTO,
+    GoldenItem,
+    JudgeConfig,
+    ToolCallSpec,
+    TurnItem,
+)
 
 
 def _to_tool_specs(raw_tools: Any) -> Optional[list[ToolCallSpec]]:
@@ -350,3 +356,95 @@ def parse_imported_goldens(
     detected_columns = list(dict.fromkeys(k for r in rows if isinstance(r, dict) for k in r.keys()))
     goldens = [_map_row_to_golden(r, mapping) for r in rows]
     return goldens, detected_columns
+
+
+def _extract_json_array(raw_text: str) -> list[dict[str, Any]]:
+    text = raw_text.strip()
+    if "```" in text:
+        for block in text.split("```"):
+            cleaned = block.strip()
+            if cleaned.startswith("json"):
+                cleaned = cleaned[4:].strip()
+            if cleaned.startswith("[") or cleaned.startswith("{"):
+                text = cleaned
+                break
+    parsed = json.loads(text)
+    if isinstance(parsed, dict):
+        if "goldens" in parsed and isinstance(parsed["goldens"], list):
+            return parsed["goldens"]
+        return [parsed]
+    if isinstance(parsed, list):
+        return parsed
+    raise ValueError("LLM refiner did not return a JSON array of Goldens.")
+
+
+async def refine_goldens_from_cases(
+    *,
+    cases: list[CaseResultDTO],
+    mode: Literal["improve_existing", "generate_adversarial"],
+    variants_per_case: int,
+    judge: JudgeConfig,
+    settings: Settings,
+) -> list[GoldenItem]:
+    """Use the Judge LLM to propose improved Goldens or adversarial variants from evaluated cases."""
+    if not cases:
+        return []
+
+    model = build_judge_model(judge, settings)
+    case_summaries = [
+        {
+            "golden_id": c.golden_id,
+            "input": c.input,
+            "expected_output": c.expected_output,
+            "actual_output": c.actual_output,
+            "context": c.context or c.retrieval_context,
+            "passed": c.passed,
+            "metrics": [
+                {
+                    "name": m.metric_name,
+                    "score": m.score,
+                    "threshold": m.threshold,
+                    "passed": m.passed,
+                    "reason": m.reason or m.error,
+                }
+                for m in c.metric_scores
+            ],
+        }
+        for c in cases
+    ]
+
+    if mode == "improve_existing":
+        instruction = (
+            "You are improving evaluation Goldens based on observed test failures and DeepEval judge feedback. "
+            "For each case, produce ONE refined Golden JSON object preserving `golden_id` as `id`, "
+            "with clearer/more complete `input`, accurate `expected_output`, helpful `context` (list of strings), "
+            "and `comments` explaining what was fixed."
+        )
+    else:
+        instruction = (
+            f"You are generating {variants_per_case} harder adversarial or edge-case Golden variant(s) "
+            "per failure case below to catch regressions on the same failure modes. "
+            "For each generated Golden, provide `input`, `expected_output`, `context` (list of strings), "
+            "and `comments` noting the targeted edge case."
+        )
+
+    prompt = (
+        f"{instruction}\n\n"
+        "Return ONLY a JSON array of objects with keys: "
+        "`id` (optional), `input`, `expected_output`, `context` (string[]), `comments`.\n\n"
+        f"Cases:\n{json.dumps(case_summaries, indent=2)}"
+    )
+
+    if hasattr(model, "a_generate"):
+        raw = await model.a_generate(prompt)
+    else:
+        raw = await asyncio.to_thread(model.generate, prompt)
+
+    rows = _extract_json_array(str(raw))
+    refined: list[GoldenItem] = []
+    for row in rows:
+        item = _map_row_to_golden(row, {})
+        if mode == "improve_existing" and row.get("id"):
+            item.id = str(row["id"])
+        refined.append(item)
+    return refined

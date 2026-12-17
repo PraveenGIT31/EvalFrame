@@ -31,8 +31,15 @@ def init_db(engine: Engine) -> None:
     # Lightweight additive migration for existing SQLite databases
     with engine.begin() as conn:
         cols = [row[1] for row in conn.execute(text("PRAGMA table_info(case_results)")).fetchall()]
-        if cols and "turns_json" not in cols:
-            conn.execute(text("ALTER TABLE case_results ADD COLUMN turns_json TEXT DEFAULT '[]'"))
+        if cols:
+            if "turns_json" not in cols:
+                conn.execute(text("ALTER TABLE case_results ADD COLUMN turns_json TEXT DEFAULT '[]'"))
+            if "human_label" not in cols:
+                conn.execute(text("ALTER TABLE case_results ADD COLUMN human_label TEXT"))
+            if "human_note" not in cols:
+                conn.execute(text("ALTER TABLE case_results ADD COLUMN human_note TEXT"))
+            if "golden_updated_at" not in cols:
+                conn.execute(text("ALTER TABLE case_results ADD COLUMN golden_updated_at DATETIME"))
 
 
 def _run_to_summary(run: EvalRun) -> RunSummaryDTO:
@@ -73,6 +80,9 @@ def _case_to_dto(case: CaseResult, scores: list[MetricScoreRecord]) -> CaseResul
         error=case.error,
         langsmith_run_id=case.langsmith_run_id,
         langsmith_trace_url=case.langsmith_trace_url,
+        human_label=case.human_label,
+        human_note=case.human_note,
+        golden_updated_at=case.golden_updated_at,
         metric_scores=[
             MetricScoreDTO(
                 metric_id=s.metric_id,
@@ -279,6 +289,45 @@ class RunStore:
                 raise FileNotFoundError(f"Run '{run_id}' not found.")
             session.delete(run)
             session.commit()
+
+    def get_case_result(self, run_id: str, case_id: str) -> CaseResultDTO:
+        with Session(self.engine) as session:
+            case = session.get(CaseResult, case_id)
+            if not case or case.run_id != run_id:
+                raise FileNotFoundError(f"Case '{case_id}' not found in run '{run_id}'.")
+            scores = session.exec(
+                select(MetricScoreRecord).where(MetricScoreRecord.case_result_id == case.id)
+            ).all()
+            return _case_to_dto(case, list(scores))
+
+    def update_case_review(
+        self,
+        *,
+        run_id: str,
+        case_id: str,
+        human_label: Optional[str],
+        human_note: Optional[str],
+        mark_golden_updated: bool = False,
+    ) -> CaseResultDTO:
+        with Session(self.engine) as session:
+            case = session.get(CaseResult, case_id)
+            if not case or case.run_id != run_id:
+                raise FileNotFoundError(f"Case '{case_id}' not found in run '{run_id}'.")
+            if human_label is not None:
+                case.human_label = human_label
+            if human_note is not None:
+                case.human_note = human_note
+            if mark_golden_updated:
+                case.golden_updated_at = datetime.now(timezone.utc)
+                if not case.human_label:
+                    case.human_label = "golden_updated"
+            session.add(case)
+            session.commit()
+            session.refresh(case)
+            scores = session.exec(
+                select(MetricScoreRecord).where(MetricScoreRecord.case_result_id == case.id)
+            ).all()
+            return _case_to_dto(case, list(scores))
 
     def compare_runs(self, baseline_id: str, candidate_id: str) -> RunCompareDTO:
         base = self.get_run_detail(baseline_id)

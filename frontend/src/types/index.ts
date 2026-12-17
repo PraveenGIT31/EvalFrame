@@ -181,6 +181,9 @@ export interface CaseResultDTO {
   error?: string | null;
   langsmith_run_id?: string | null;
   langsmith_trace_url?: string | null;
+  human_label?: "approved" | "model_bug" | "needs_golden_fix" | "golden_updated" | null;
+  human_note?: string | null;
+  golden_updated_at?: string | null;
   metric_scores: MetricScoreDTO[];
 }
 

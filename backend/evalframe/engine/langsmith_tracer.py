@@ -217,3 +217,123 @@ class LangSmithTracer:
         except Exception as exc:
             logger.debug("LangSmith trace URL resolution failed: %s", exc)
             return None
+
+    def post_human_feedback(
+        self,
+        *,
+        run_id: str,
+        label: Optional[str],
+        note: Optional[str],
+    ) -> bool:
+        """Post human review feedback onto an existing LangSmith run."""
+        if not self.enabled or self._client is None:
+            return False
+        score_map = {
+            "approved": 1.0,
+            "golden_updated": 1.0,
+            "needs_golden_fix": 0.5,
+            "model_bug": 0.0,
+        }
+        try:
+            self._client.create_feedback(
+                run_id=run_id,
+                key="human_review",
+                score=score_map.get(label or "", 0.0) if label else None,
+                value=label,
+                comment=note,
+            )
+            return True
+        except Exception as exc:
+            logger.warning("LangSmith post_human_feedback failed: %s", exc)
+            return False
+
+
+def _extract_text_field(mapping: Any, candidates: tuple[str, ...]) -> Optional[str]:
+    if mapping is None:
+        return None
+    if isinstance(mapping, str):
+        return mapping
+    if isinstance(mapping, dict):
+        for key in candidates:
+            if key in mapping and mapping[key] is not None:
+                val = mapping[key]
+                return val if isinstance(val, str) else str(val)
+        if len(mapping) == 1:
+            only_val = next(iter(mapping.values()))
+            return only_val if isinstance(only_val, str) else str(only_val)
+    return str(mapping)
+
+
+def fetch_langsmith_runs_as_goldens(
+    *,
+    settings: Settings,
+    project_name: Optional[str] = None,
+    limit: int = 20,
+    errors_only: bool = False,
+    filter_query: Optional[str] = None,
+) -> list[dict[str, Any]]:
+    """Fetch root runs from LangSmith and normalize them into GoldenItem dicts."""
+    api_key = settings.resolved_langsmith_key
+    if not api_key:
+        raise ValueError("LANGSMITH_API_KEY is not configured in .env.")
+
+    from langsmith import Client
+
+    resolved_project = project_name or settings.langsmith_project
+    client = Client(api_key=api_key, api_url=settings.langsmith_endpoint)
+
+    list_kwargs: dict[str, Any] = {
+        "project_name": resolved_project,
+        "is_root": True,
+        "limit": limit,
+    }
+    if errors_only:
+        list_kwargs["error"] = True
+    if filter_query:
+        list_kwargs["filter"] = filter_query
+
+    goldens: list[dict[str, Any]] = []
+    for run in client.list_runs(**list_kwargs):
+        input_text = _extract_text_field(
+            getattr(run, "inputs", None),
+            ("input", "question", "prompt", "query", "user_input", "messages"),
+        )
+        if not input_text:
+            continue
+        actual_output = _extract_text_field(
+            getattr(run, "outputs", None),
+            ("actual_output", "output", "answer", "response", "content"),
+        )
+        raw_ctx = None
+        if isinstance(getattr(run, "outputs", None), dict):
+            raw_ctx = run.outputs.get("retrieval_context") or run.outputs.get("context")
+        if raw_ctx is None and isinstance(getattr(run, "inputs", None), dict):
+            raw_ctx = run.inputs.get("context")
+        if isinstance(raw_ctx, str):
+            ctx_list = [raw_ctx]
+        elif isinstance(raw_ctx, list):
+            ctx_list = [str(c) for c in raw_ctx]
+        else:
+            ctx_list = None
+
+        run_err = getattr(run, "error", None)
+        comment_parts = [f"Imported from LangSmith run {run.id}"]
+        if run_err:
+            comment_parts.append(f"Error: {run_err}")
+
+        goldens.append(
+            {
+                "kind": "single_turn",
+                "input": input_text,
+                "actual_output": actual_output,
+                "retrieval_context": ctx_list,
+                "context": ctx_list,
+                "source_file": f"langsmith:{resolved_project}",
+                "comments": " | ".join(comment_parts),
+                "additional_metadata": {
+                    "langsmith_run_id": str(run.id),
+                    "langsmith_project": resolved_project,
+                },
+            }
+        )
+    return goldens

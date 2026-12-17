@@ -10,15 +10,30 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from evalframe.api.deps import get_event_bus, get_run_store, get_runner
+from evalframe.api.deps import (
+    get_event_bus,
+    get_run_store,
+    get_runner,
+    get_settings_dep,
+    get_yaml_store,
+)
+from evalframe.config import Settings
+from evalframe.engine.langsmith_tracer import LangSmithTracer
 from evalframe.engine.runner import EvalRunner, RunEventBus
 from evalframe.models.schemas import (
+    CaseRefineGoldenRequest,
+    CaseResultDTO,
+    CaseReviewRequest,
+    DatasetFile,
+    GoldenItem,
     RunCompareDTO,
     RunCreateRequest,
     RunDetailDTO,
     RunSummaryDTO,
+    ToolCallSpec,
 )
 from evalframe.storage.run_store import RunStore
+from evalframe.storage.yaml_store import YamlStore
 
 router = APIRouter(prefix="/runs", tags=["runs"])
 
@@ -102,6 +117,117 @@ def delete_run(
         return {"status": "deleted", "id": run_id}
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.patch("/{run_id}/cases/{case_id}/review", response_model=CaseResultDTO)
+def review_case(
+    run_id: str,
+    case_id: str,
+    payload: CaseReviewRequest,
+    store: RunStore = Depends(get_run_store),
+    settings: Settings = Depends(get_settings_dep),
+) -> CaseResultDTO:
+    try:
+        updated = store.update_case_review(
+            run_id=run_id,
+            case_id=case_id,
+            human_label=payload.human_label,
+            human_note=payload.human_note,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    if payload.sync_langsmith and updated.langsmith_run_id:
+        run_detail = store.get_run_detail(run_id)
+        tracer = LangSmithTracer(
+            settings,
+            project_name=run_detail.langsmith_project or settings.langsmith_project,
+            enabled=True,
+        )
+        tracer.post_human_feedback(
+            run_id=updated.langsmith_run_id,
+            label=updated.human_label,
+            note=updated.human_note,
+        )
+    return updated
+
+
+class RefineCaseGoldenResponse(BaseModel):
+    case: CaseResultDTO
+    dataset: DatasetFile
+    golden: GoldenItem
+
+
+@router.post("/{run_id}/cases/{case_id}/refine-golden", response_model=RefineCaseGoldenResponse)
+def refine_golden_from_case(
+    run_id: str,
+    case_id: str,
+    payload: CaseRefineGoldenRequest,
+    run_store: RunStore = Depends(get_run_store),
+    yaml_store: YamlStore = Depends(get_yaml_store),
+) -> RefineCaseGoldenResponse:
+    try:
+        run_detail = run_store.get_run_detail(run_id)
+        case = run_store.get_case_result(run_id, case_id)
+        target_ds_id = payload.target_dataset_id or run_detail.dataset_id
+        dataset = yaml_store.get_dataset(target_ds_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    existing_golden = next((g for g in dataset.goldens if g.id == case.golden_id), None)
+    base_expected_tools = (
+        payload.expected_tools
+        if payload.expected_tools is not None
+        else ([ToolCallSpec.model_validate(t) for t in case.expected_tools] if case.expected_tools else None)
+    )
+
+    if payload.action == "update_golden":
+        if existing_golden is not None:
+            golden = existing_golden.model_copy(
+                update={
+                    "input": payload.input if payload.input is not None else existing_golden.input,
+                    "expected_output": (
+                        payload.expected_output
+                        if payload.expected_output is not None
+                        else existing_golden.expected_output
+                    ),
+                    "context": payload.context if payload.context is not None else existing_golden.context,
+                    "expected_tools": (
+                        base_expected_tools
+                        if base_expected_tools is not None
+                        else existing_golden.expected_tools
+                    ),
+                    "comments": payload.comments if payload.comments is not None else existing_golden.comments,
+                }
+            )
+        else:
+            golden = GoldenItem(
+                id=case.golden_id,
+                input=payload.input or case.input,
+                expected_output=payload.expected_output if payload.expected_output is not None else case.expected_output,
+                context=payload.context if payload.context is not None else (case.context or case.retrieval_context or None),
+                expected_tools=base_expected_tools,
+                comments=payload.comments,
+            )
+        saved_ds = yaml_store.upsert_golden(target_ds_id, golden)
+    else:
+        golden = GoldenItem(
+            input=payload.input or case.input,
+            expected_output=payload.expected_output if payload.expected_output is not None else case.actual_output or case.expected_output,
+            context=payload.context if payload.context is not None else (case.context or case.retrieval_context or None),
+            expected_tools=base_expected_tools,
+            comments=payload.comments or f"Created from run {run_id} case {case.golden_id}",
+        )
+        saved_ds = yaml_store.append_goldens(target_ds_id, [golden])
+
+    updated_case = run_store.update_case_review(
+        run_id=run_id,
+        case_id=case_id,
+        human_label="golden_updated",
+        human_note=payload.comments or case.human_note,
+        mark_golden_updated=True,
+    )
+    return RefineCaseGoldenResponse(case=updated_case, dataset=saved_ds, golden=golden)
 
 
 @router.get("/{run_id}/stream")

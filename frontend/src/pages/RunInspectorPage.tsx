@@ -1,6 +1,14 @@
 import React, { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
-import { ChevronDown, ChevronRight, ExternalLink, Trash2 } from "lucide-react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import {
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ExternalLink,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
 import { api } from "../api/client";
 import { StatusBadge } from "../components/StatusBadge";
 import type { CaseResultDTO, RunDetailDTO, RunSummaryDTO } from "../types";
@@ -11,6 +19,13 @@ export const RunInspectorPage: React.FC = () => {
   const [runs, setRuns] = useState<RunSummaryDTO[]>([]);
   const [detail, setDetail] = useState<RunDetailDTO | null>(null);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
+  const [refineOpen, setRefineOpen] = useState<Record<string, boolean>>({});
+  const [refineDrafts, setRefineDrafts] = useState<
+    Record<string, { expected_output: string; contextText: string; comments: string }>
+  >({});
+  const [feedbackNotice, setFeedbackNotice] = useState<Record<string, string>>({});
+  const [feedbackBusy, setFeedbackBusy] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     api.listRuns().then((list) => {
@@ -88,6 +103,100 @@ export const RunInspectorPage: React.FC = () => {
     else setDetail(null);
   };
 
+  const updateCaseInDetail = (updatedCase: CaseResultDTO) => {
+    setDetail((prev) =>
+      prev
+        ? {
+            ...prev,
+            cases: prev.cases.map((item) => (item.id === updatedCase.id ? updatedCase : item)),
+          }
+        : prev
+    );
+  };
+
+  const handleReview = async (
+    c: CaseResultDTO,
+    label: "approved" | "model_bug" | "needs_golden_fix"
+  ) => {
+    if (!detail) return;
+    setFeedbackBusy({ ...feedbackBusy, [c.id]: true });
+    try {
+      const updated = await api.reviewCase(detail.id, c.id, {
+        human_label: label,
+        human_note: reviewNotes[c.id] ?? c.human_note ?? undefined,
+        sync_langsmith: true,
+      });
+      updateCaseInDetail(updated);
+      setFeedbackNotice({
+        ...feedbackNotice,
+        [c.id]: `Saved review (${label.replace(/_/g, " ")})${
+          updated.langsmith_run_id ? " & synced to LangSmith" : ""
+        }.`,
+      });
+    } catch (err) {
+      setFeedbackNotice({
+        ...feedbackNotice,
+        [c.id]: err instanceof Error ? err.message : "Review failed",
+      });
+    } finally {
+      setFeedbackBusy({ ...feedbackBusy, [c.id]: false });
+    }
+  };
+
+  const openRefineDrawer = (c: CaseResultDTO) => {
+    setRefineDrafts({
+      ...refineDrafts,
+      [c.id]: refineDrafts[c.id] || {
+        expected_output: c.expected_output || c.actual_output || "",
+        contextText: (c.context.length ? c.context : c.retrieval_context).join("\n"),
+        comments:
+          c.human_note ||
+          c.metric_scores
+            .filter((m) => !m.passed && m.reason)
+            .map((m) => `${m.metric_name}: ${m.reason}`)
+            .join(" | "),
+      },
+    });
+    setRefineOpen({ ...refineOpen, [c.id]: !refineOpen[c.id] });
+  };
+
+  const handleRefineGolden = async (
+    c: CaseResultDTO,
+    action: "update_golden" | "add_variant"
+  ) => {
+    if (!detail) return;
+    const draft = refineDrafts[c.id];
+    if (!draft) return;
+    setFeedbackBusy({ ...feedbackBusy, [c.id]: true });
+    try {
+      const res = await api.refineGoldenFromCase(detail.id, c.id, {
+        action,
+        expected_output: draft.expected_output || null,
+        context: draft.contextText
+          ? draft.contextText.split("\n").filter((l) => l.trim())
+          : [],
+        expected_tools:
+          action === "add_variant" && c.tools_called.length > 0 ? c.tools_called : undefined,
+        comments: draft.comments || undefined,
+      });
+      updateCaseInDetail(res.case);
+      setFeedbackNotice({
+        ...feedbackNotice,
+        [c.id]:
+          action === "update_golden"
+            ? `Updated Golden '${res.golden.id}' in dataset '${res.dataset.id}'.`
+            : `Added new variant Golden '${res.golden.id}' to dataset '${res.dataset.id}'.`,
+      });
+    } catch (err) {
+      setFeedbackNotice({
+        ...feedbackNotice,
+        [c.id]: err instanceof Error ? err.message : "Golden refinement failed",
+      });
+    } finally {
+      setFeedbackBusy({ ...feedbackBusy, [c.id]: false });
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -127,14 +236,23 @@ export const RunInspectorPage: React.FC = () => {
                   {detail.langsmith_project ? ` · LangSmith: ${detail.langsmith_project}` : ""}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => handleDelete(detail.id)}
-                className="p-2 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10"
-                title="Delete run"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-2">
+                <Link
+                  to={`/golden-studio?fromRun=${encodeURIComponent(detail.id)}`}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Improve Goldens in Studio
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => handleDelete(detail.id)}
+                  className="p-2 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10"
+                  title="Delete run"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             {/* Progress bar */}
@@ -206,6 +324,7 @@ export const RunInspectorPage: React.FC = () => {
                     </button>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      {c.human_label && <StatusBadge status={c.human_label} />}
                       {c.latency_ms !== null && c.latency_ms !== undefined && (
                         <span className="text-[11px] font-mono text-slate-500">
                           {c.latency_ms.toFixed(0)}ms
@@ -376,6 +495,187 @@ export const RunInspectorPage: React.FC = () => {
                             </div>
                           ))}
                         </div>
+                      </div>
+
+                      {/* Feedback Loop: Human Review & Improve Golden */}
+                      <div className="border-t border-slate-800 pt-3 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-slate-300 font-semibold">
+                            Feedback Loop & Golden Curation
+                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={!!feedbackBusy[c.id]}
+                              onClick={() => handleReview(c, "approved")}
+                              className="px-2.5 py-1 rounded bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-[11px]"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!!feedbackBusy[c.id]}
+                              onClick={() => handleReview(c, "model_bug")}
+                              className="px-2.5 py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-[11px]"
+                            >
+                              Model Bug
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!!feedbackBusy[c.id]}
+                              onClick={() => handleReview(c, "needs_golden_fix")}
+                              className="px-2.5 py-1 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-[11px]"
+                            >
+                              Needs Golden Fix
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openRefineDrawer(c)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/40 text-[11px] font-medium"
+                            >
+                              <ArrowUpRight className="w-3 h-3" />
+                              {refineOpen[c.id] ? "Hide Golden Editor" : "Improve / Promote Golden"}
+                            </button>
+                          </div>
+                        </div>
+
+                        <input
+                          type="text"
+                          value={reviewNotes[c.id] ?? c.human_note ?? ""}
+                          onChange={(e) =>
+                            setReviewNotes({ ...reviewNotes, [c.id]: e.target.value })
+                          }
+                          placeholder="Optional review note (saved to SQLite and synced as LangSmith human_review feedback)..."
+                          className="w-full rounded-lg bg-slate-900 border border-slate-800 px-3 py-1.5 text-xs text-slate-200"
+                        />
+
+                        {feedbackNotice[c.id] && (
+                          <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-[11px] text-emerald-300 flex items-center gap-1.5">
+                            <Check className="w-3.5 h-3.5" />
+                            {feedbackNotice[c.id]}
+                          </div>
+                        )}
+
+                        {refineOpen[c.id] && refineDrafts[c.id] && (
+                          <div className="rounded-lg border border-indigo-500/30 bg-slate-900/70 p-3.5 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[11px] font-mono text-indigo-300">
+                                Source Golden: {c.golden_id} → Dataset: {detail.dataset_id}
+                              </span>
+                              <div className="flex gap-2">
+                                {c.actual_output && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setRefineDrafts({
+                                        ...refineDrafts,
+                                        [c.id]: {
+                                          ...refineDrafts[c.id],
+                                          expected_output: c.actual_output || "",
+                                        },
+                                      })
+                                    }
+                                    className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200 border border-slate-700"
+                                  >
+                                    Promote Actual → Expected
+                                  </button>
+                                )}
+                                {c.retrieval_context.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setRefineDrafts({
+                                        ...refineDrafts,
+                                        [c.id]: {
+                                          ...refineDrafts[c.id],
+                                          contextText: c.retrieval_context.join("\n"),
+                                        },
+                                      })
+                                    }
+                                    className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200 border border-slate-700"
+                                  >
+                                    Promote Retrieval → Context
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                              <div>
+                                <label className="block text-[11px] text-slate-400 mb-1">
+                                  Expected Output
+                                </label>
+                                <textarea
+                                  rows={3}
+                                  value={refineDrafts[c.id].expected_output}
+                                  onChange={(e) =>
+                                    setRefineDrafts({
+                                      ...refineDrafts,
+                                      [c.id]: {
+                                        ...refineDrafts[c.id],
+                                        expected_output: e.target.value,
+                                      },
+                                    })
+                                  }
+                                  className="w-full rounded bg-slate-950 border border-slate-800 px-2.5 py-1.5 text-xs"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] text-slate-400 mb-1">
+                                  Context (one chunk per line)
+                                </label>
+                                <textarea
+                                  rows={3}
+                                  value={refineDrafts[c.id].contextText}
+                                  onChange={(e) =>
+                                    setRefineDrafts({
+                                      ...refineDrafts,
+                                      [c.id]: {
+                                        ...refineDrafts[c.id],
+                                        contextText: e.target.value,
+                                      },
+                                    })
+                                  }
+                                  className="w-full rounded bg-slate-950 border border-slate-800 px-2.5 py-1.5 text-xs font-mono"
+                                />
+                              </div>
+                            </div>
+                            <div>
+                              <label className="block text-[11px] text-slate-400 mb-1">
+                                Golden Comments / Failure Note
+                              </label>
+                              <input
+                                type="text"
+                                value={refineDrafts[c.id].comments}
+                                onChange={(e) =>
+                                  setRefineDrafts({
+                                    ...refineDrafts,
+                                    [c.id]: { ...refineDrafts[c.id], comments: e.target.value },
+                                  })
+                                }
+                                className="w-full rounded bg-slate-950 border border-slate-800 px-2.5 py-1.5 text-xs"
+                              />
+                            </div>
+                            <div className="flex flex-wrap justify-end gap-2">
+                              <button
+                                type="button"
+                                disabled={!!feedbackBusy[c.id]}
+                                onClick={() => handleRefineGolden(c, "add_variant")}
+                                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200"
+                              >
+                                Save as New Variant
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!!feedbackBusy[c.id]}
+                                onClick={() => handleRefineGolden(c, "update_golden")}
+                                className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white"
+                              >
+                                Update Source Golden
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}

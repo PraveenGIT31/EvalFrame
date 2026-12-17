@@ -61,6 +61,9 @@ class CaseResult(SQLModel, table=True):
     error: Optional[str] = None
     langsmith_run_id: Optional[str] = None
     langsmith_trace_url: Optional[str] = None
+    human_label: Optional[str] = None  # approved | model_bug | needs_golden_fix | golden_updated
+    human_note: Optional[str] = None
+    golden_updated_at: Optional[datetime] = None
     created_at: datetime = Field(default_factory=_utc_now)
 
     run: Optional[EvalRun] = Relationship(back_populates="cases")

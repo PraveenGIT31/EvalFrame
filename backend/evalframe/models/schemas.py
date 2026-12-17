@@ -305,6 +305,45 @@ class GoldenImportPreviewRequest(BaseModel):
     column_mapping: dict[str, str] = Field(default_factory=dict)
 
 
+class GoldenRefinementRequest(BaseModel):
+    """AI-assisted refinement or adversarial Golden generation from a Run's cases."""
+
+    run_id: str
+    case_ids: Optional[list[str]] = None
+    mode: Literal["improve_existing", "generate_adversarial"] = "improve_existing"
+    variants_per_case: int = Field(default=1, ge=1, le=5)
+    judge: JudgeConfig = Field(default_factory=JudgeConfig)
+
+
+class LangSmithImportRequest(BaseModel):
+    """Import root traces from LangSmith into Golden Studio staging."""
+
+    project_name: Optional[str] = None
+    limit: int = Field(default=20, ge=1, le=100)
+    errors_only: bool = False
+    filter_query: Optional[str] = None
+
+
+class CaseReviewRequest(BaseModel):
+    """Human review annotation on an evaluated test case."""
+
+    human_label: Optional[Literal["approved", "model_bug", "needs_golden_fix", "golden_updated"]] = None
+    human_note: Optional[str] = None
+    sync_langsmith: bool = True
+
+
+class CaseRefineGoldenRequest(BaseModel):
+    """Update the source Golden or create a new variant Golden from an evaluated case."""
+
+    action: Literal["update_golden", "add_variant"] = "update_golden"
+    target_dataset_id: Optional[str] = None
+    input: Optional[str] = None
+    expected_output: Optional[str] = None
+    context: Optional[list[str]] = None
+    expected_tools: Optional[list[ToolCallSpec]] = None
+    comments: Optional[str] = None
+
+
 class RunCreateRequest(BaseModel):
     """Request to trigger an evaluation run for a suite."""
 
@@ -342,6 +381,9 @@ class CaseResultDTO(BaseModel):
     error: Optional[str] = None
     langsmith_run_id: Optional[str] = None
     langsmith_trace_url: Optional[str] = None
+    human_label: Optional[str] = None
+    human_note: Optional[str] = None
+    golden_updated_at: Optional[datetime] = None
     metric_scores: list[MetricScoreDTO] = Field(default_factory=list)
 
 

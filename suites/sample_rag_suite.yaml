@@ -1,40 +1,70 @@
 id: sample_rag_suite
 name: Sample Support RAG Suite
-description: Evaluates examples/sample_rag_app.py against Sample SaaS Support Goldens with DeepEval + LangSmith.
+description: Evaluates examples/sample_rag_app.py against Sample SaaS Support Goldens
+  with DeepEval + LangSmith.
 dataset_id: sample_rag_support
 target:
   type: python_callable
+  url: null
+  method: POST
+  headers: {}
+  timeout_seconds: 30.0
+  input_field: input
+  extra_payload: {}
+  actual_output_path: actual_output
+  retrieval_context_path: retrieval_context
+  tools_called_path: tools_called
   callable_ref: examples/sample_rag_app.py:answer_query
 judge:
-  provider: openai
-  model: gpt-4o-mini
+  provider: ollama
+  model: qwen:latest
   temperature: 0.0
+  base_url: null
+  deployment_name: null
 metrics:
-  - id: m_relevancy
-    type: answer_relevancy
-    threshold: 0.7
-    include_reason: true
-    strict_mode: false
-  - id: m_faithfulness
-    type: faithfulness
-    threshold: 0.7
-    include_reason: true
-    strict_mode: false
-  - id: m_correctness
-    type: g_eval
-    name: Policy Correctness
-    threshold: 0.75
-    include_reason: true
-    strict_mode: false
-    criteria: Determine whether actual_output is factually consistent with expected_output without contradicting policy details.
-    evaluation_params:
-      - input
-      - actual_output
-      - expected_output
+- id: m_relevancy
+  type: answer_relevancy
+  name: null
+  threshold: 0.7
+  include_reason: true
+  strict_mode: false
+  task: null
+  criteria: null
+  evaluation_steps: null
+  evaluation_params:
+  - input
+  - actual_output
+  - expected_output
+- id: m_faithfulness
+  type: faithfulness
+  name: null
+  threshold: 0.7
+  include_reason: true
+  strict_mode: false
+  task: null
+  criteria: null
+  evaluation_steps: null
+  evaluation_params:
+  - input
+  - actual_output
+  - expected_output
+- id: m_correctness
+  type: g_eval
+  name: Policy Correctness
+  threshold: 0.75
+  include_reason: true
+  strict_mode: false
+  task: null
+  criteria: Determine whether actual_output is factually consistent with expected_output
+    without contradicting policy details.
+  evaluation_steps: null
+  evaluation_params:
+  - input
+  - actual_output
+  - expected_output
 concurrency: 4
 langsmith_enabled: true
-tags:
-  - sample
-  - rag
-created_at: "2026-12-15T17:30:00Z"
-updated_at: "2026-12-15T17:30:00Z"
+langsmith_project: null
+tags: []
+created_at: '2026-12-15T17:30:00Z'
+updated_at: '2026-12-17T09:24:19.044461Z'

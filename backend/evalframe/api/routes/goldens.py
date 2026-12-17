@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import shutil
 import tempfile
 from pathlib import Path
@@ -10,22 +11,27 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
-from evalframe.api.deps import get_settings_dep
+from evalframe.api.deps import get_run_store, get_settings_dep
 from evalframe.config import Settings
 from evalframe.engine.golden_studio import (
     parse_imported_goldens,
+    refine_goldens_from_cases,
     synthesize_from_contexts,
     synthesize_from_docs,
     synthesize_from_scratch,
 )
+from evalframe.engine.langsmith_tracer import fetch_langsmith_runs_as_goldens
 from evalframe.models.schemas import (
     GoldenImportPreviewRequest,
     GoldenItem,
+    GoldenRefinementRequest,
     GoldenSynthesisContextsRequest,
     GoldenSynthesisScratchRequest,
     JudgeConfig,
     JudgeProvider,
+    LangSmithImportRequest,
 )
+from evalframe.storage.run_store import RunStore
 
 router = APIRouter(prefix="/goldens", tags=["goldens"])
 
@@ -156,3 +162,58 @@ async def import_goldens_file(
         return GoldenPreviewResponse(goldens=goldens, detected_columns=detected_columns)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Failed to parse uploaded file: {exc}") from exc
+
+
+@router.post("/refine-from-run", response_model=GoldenPreviewResponse)
+async def refine_goldens_from_run_route(
+    payload: GoldenRefinementRequest,
+    run_store: RunStore = Depends(get_run_store),
+    settings: Settings = Depends(get_settings_dep),
+) -> GoldenPreviewResponse:
+    try:
+        run = run_store.get_run_detail(payload.run_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    if payload.case_ids:
+        selected = [c for c in run.cases if c.id in set(payload.case_ids)]
+    else:
+        failed = [c for c in run.cases if not c.passed or c.human_label == "needs_golden_fix"]
+        selected = failed or list(run.cases)
+
+    if not selected:
+        raise HTTPException(status_code=400, detail="No cases found in run to refine.")
+
+    try:
+        goldens = await refine_goldens_from_cases(
+            cases=selected,
+            mode=payload.mode,
+            variants_per_case=payload.variants_per_case,
+            judge=payload.judge,
+            settings=settings,
+        )
+        return GoldenPreviewResponse(goldens=goldens)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Golden refinement failed: {exc}") from exc
+
+
+@router.post("/import-langsmith", response_model=GoldenPreviewResponse)
+async def import_goldens_from_langsmith(
+    payload: LangSmithImportRequest,
+    settings: Settings = Depends(get_settings_dep),
+) -> GoldenPreviewResponse:
+    try:
+        raw_items = await asyncio.to_thread(
+            fetch_langsmith_runs_as_goldens,
+            settings=settings,
+            project_name=payload.project_name,
+            limit=payload.limit,
+            errors_only=payload.errors_only,
+            filter_query=payload.filter_query,
+        )
+        goldens = [GoldenItem.model_validate(item) for item in raw_items]
+        return GoldenPreviewResponse(goldens=goldens)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"LangSmith import failed: {exc}") from exc

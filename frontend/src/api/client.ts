@@ -135,6 +135,57 @@ export const api = {
     request<RunCompareDTO>(
       `/runs/compare?baseline_id=${encodeURIComponent(baselineId)}&candidate_id=${encodeURIComponent(candidateId)}`
     ),
+  reviewCase: (
+    runId: string,
+    caseId: string,
+    payload: {
+      human_label?: "approved" | "model_bug" | "needs_golden_fix" | "golden_updated" | null;
+      human_note?: string | null;
+      sync_langsmith?: boolean;
+    }
+  ) =>
+    request<import("../types").CaseResultDTO>(
+      `/runs/${encodeURIComponent(runId)}/cases/${encodeURIComponent(caseId)}/review`,
+      { method: "PATCH", body: JSON.stringify(payload) }
+    ),
+  refineGoldenFromCase: (
+    runId: string,
+    caseId: string,
+    payload: {
+      action: "update_golden" | "add_variant";
+      target_dataset_id?: string;
+      input?: string;
+      expected_output?: string | null;
+      context?: string[];
+      expected_tools?: import("../types").ToolCallSpec[];
+      comments?: string;
+    }
+  ) =>
+    request<{ case: import("../types").CaseResultDTO; dataset: DatasetFile; golden: GoldenItem }>(
+      `/runs/${encodeURIComponent(runId)}/cases/${encodeURIComponent(caseId)}/refine-golden`,
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
+  refineFromRun: (payload: {
+    run_id: string;
+    case_ids?: string[];
+    mode: "improve_existing" | "generate_adversarial";
+    variants_per_case: number;
+    judge: JudgeConfig;
+  }) =>
+    request<{ goldens: GoldenItem[]; detected_columns: string[] }>("/goldens/refine-from-run", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  importFromLangSmith: (payload: {
+    project_name?: string;
+    limit: number;
+    errors_only: boolean;
+    filter_query?: string;
+  }) =>
+    request<{ goldens: GoldenItem[]; detected_columns: string[] }>("/goldens/import-langsmith", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 
   streamRunUrl: (runId: string) => `${BASE}/runs/${encodeURIComponent(runId)}/stream`,
 };

@@ -1,16 +1,18 @@
 import React, { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { FileUp, Sparkles, Upload, Wand2 } from "lucide-react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { FileUp, FlaskConical, GitBranch, Sparkles, Upload, Wand2 } from "lucide-react";
 import { api } from "../api/client";
 import { GoldenStagingGrid } from "../components/GoldenStagingGrid";
-import type { DatasetSummary, GoldenItem, JudgeProvider } from "../types";
+import type { DatasetSummary, GoldenItem, JudgeProvider, RunSummaryDTO } from "../types";
 
-type Tab = "docs" | "contexts" | "scratch" | "import";
+type Tab = "docs" | "contexts" | "scratch" | "import" | "refine" | "langsmith";
 
 export const GoldenStudioPage: React.FC = () => {
   const navigate = useNavigate();
-  const [tab, setTab] = useState<Tab>("docs");
+  const [searchParams] = useSearchParams();
+  const [tab, setTab] = useState<Tab>(searchParams.get("fromRun") ? "refine" : "docs");
   const [datasets, setDatasets] = useState<DatasetSummary[]>([]);
+  const [runs, setRuns] = useState<RunSummaryDTO[]>([]);
   const [staged, setStaged] = useState<GoldenItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,8 +51,30 @@ export const GoldenStudioPage: React.FC = () => {
     context: "",
   });
 
+  // Refine from Run tab
+  const [selectedRunId, setSelectedRunId] = useState(searchParams.get("fromRun") || "");
+  const [refineMode, setRefineMode] = useState<"improve_existing" | "generate_adversarial">(
+    "improve_existing"
+  );
+  const [variantsPerCase, setVariantsPerCase] = useState(1);
+
+  // Import from LangSmith tab
+  const [lsProject, setLsProject] = useState("");
+  const [lsLimit, setLsLimit] = useState(20);
+  const [lsErrorsOnly, setLsErrorsOnly] = useState(false);
+  const [lsFilter, setLsFilter] = useState("");
+
   useEffect(() => {
     api.listDatasets().then(setDatasets).catch(() => null);
+    api
+      .listRuns()
+      .then((list) => {
+        setRuns(list);
+        if (!selectedRunId && list[0]) {
+          setSelectedRunId(list[0].id);
+        }
+      })
+      .catch(() => null);
   }, []);
 
   const handleSynthesizeDocs = async (e: React.FormEvent) => {
@@ -173,6 +197,48 @@ export const GoldenStudioPage: React.FC = () => {
     }
   };
 
+  const handleRefineFromRun = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedRunId) {
+      setError("Select an evaluation run first.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.refineFromRun({
+        run_id: selectedRunId,
+        mode: refineMode,
+        variants_per_case: variantsPerCase,
+        judge: { provider, model, temperature: 0, base_url: baseUrl || undefined },
+      });
+      setStaged((prev) => [...prev, ...res.goldens]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Run refinement failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleImportLangSmith = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.importFromLangSmith({
+        project_name: lsProject.trim() || undefined,
+        limit: lsLimit,
+        errors_only: lsErrorsOnly,
+        filter_query: lsFilter.trim() || undefined,
+      });
+      setStaged((prev) => [...prev, ...res.goldens]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "LangSmith import failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div>
@@ -193,6 +259,8 @@ export const GoldenStudioPage: React.FC = () => {
           { id: "contexts", label: "Synthesize from Contexts", icon: Wand2 },
           { id: "scratch", label: "Synthesize from Scratch", icon: Sparkles },
           { id: "import", label: "Direct Import (JSON / CSV)", icon: Upload },
+          { id: "refine", label: "Improve From Run", icon: FlaskConical },
+          { id: "langsmith", label: "Import From LangSmith", icon: GitBranch },
         ].map(({ id, label, icon: Icon }) => (
           <button
             key={id}
@@ -210,8 +278,8 @@ export const GoldenStudioPage: React.FC = () => {
         ))}
       </div>
 
-      {/* Synthesizer Judge Bar (shown for synthesis tabs) */}
-      {tab !== "import" && (
+      {/* Synthesizer Judge Bar (shown for synthesis & AI refinement tabs) */}
+      {tab !== "import" && tab !== "langsmith" && (
         <div className="rounded-xl border border-slate-800 bg-slate-900/40 p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <div>
             <label className="block text-[11px] text-slate-400 mb-1">Synthesizer Provider</label>
@@ -452,6 +520,142 @@ export const GoldenStudioPage: React.FC = () => {
             className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-xs font-semibold text-white"
           >
             {busy ? "Parsing..." : "Parse & Stage Goldens"}
+          </button>
+        </form>
+      )}
+
+      {tab === "refine" && (
+        <form
+          onSubmit={handleRefineFromRun}
+          className="rounded-xl border border-slate-800 bg-slate-900/50 p-5 space-y-4"
+        >
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                Source Evaluation Run
+              </label>
+              <select
+                value={selectedRunId}
+                onChange={(e) => setSelectedRunId(e.target.value)}
+                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-xs"
+              >
+                <option value="">-- Select Run --</option>
+                {runs.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.run_name} ({(r.pass_rate * 100).toFixed(0)}%, {r.total_cases} cases)
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                Feedback Mode
+              </label>
+              <select
+                value={refineMode}
+                onChange={(e) =>
+                  setRefineMode(e.target.value as "improve_existing" | "generate_adversarial")
+                }
+                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-xs"
+              >
+                <option value="improve_existing">
+                  Propose Improved Goldens (from failures/reasons)
+                </option>
+                <option value="generate_adversarial">
+                  Generate Adversarial Variants (target failure modes)
+                </option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                Variants per Failed Case
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={5}
+                value={variantsPerCase}
+                disabled={refineMode === "improve_existing"}
+                onChange={(e) => setVariantsPerCase(Number(e.target.value))}
+                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-xs disabled:opacity-50"
+              />
+            </div>
+          </div>
+          <p className="text-xs text-slate-400">
+            Uses the Judge model above to analyze failed or flagged cases from the selected run and
+            stage improved/adversarial Goldens below for human curation.
+          </p>
+          <button
+            type="submit"
+            disabled={busy || !selectedRunId}
+            className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-xs font-semibold text-white"
+          >
+            {busy ? "Analyzing Run..." : "Generate Feedback Goldens"}
+          </button>
+        </form>
+      )}
+
+      {tab === "langsmith" && (
+        <form
+          onSubmit={handleImportLangSmith}
+          className="rounded-xl border border-slate-800 bg-slate-900/50 p-5 space-y-4"
+        >
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                LangSmith Project (optional)
+              </label>
+              <input
+                type="text"
+                value={lsProject}
+                onChange={(e) => setLsProject(e.target.value)}
+                placeholder="Default from .env"
+                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-xs font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                Max Traces
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={100}
+                value={lsLimit}
+                onChange={(e) => setLsLimit(Number(e.target.value))}
+                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-xs"
+              />
+            </div>
+            <div className="flex items-end pb-2">
+              <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={lsErrorsOnly}
+                  onChange={(e) => setLsErrorsOnly(e.target.checked)}
+                  className="rounded border-slate-700 bg-slate-950"
+                />
+                Errored runs only
+              </label>
+            </div>
+            <div className="md:col-span-3">
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                LangSmith Filter Query (optional, e.g. <code>has(tags, "prod")</code>)
+              </label>
+              <input
+                type="text"
+                value={lsFilter}
+                onChange={(e) => setLsFilter(e.target.value)}
+                placeholder='Leave blank to fetch latest root runs...'
+                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-xs font-mono"
+              />
+            </div>
+          </div>
+          <button
+            type="submit"
+            disabled={busy}
+            className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-xs font-semibold text-white"
+          >
+            {busy ? "Fetching Traces..." : "Pull Traces into Staging Grid"}
           </button>
         </form>
       )}
