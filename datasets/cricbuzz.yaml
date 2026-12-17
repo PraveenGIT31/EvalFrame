@@ -1,0 +1,76 @@
+id: cricbuzz
+name: Cricbuzz
+description: ''
+tags:
+- golden-studio
+goldens:
+- id: 1b0df0d59b2e
+  kind: single_turn
+  input: What is the capital of France?
+  expected_output: Paris.
+  context:
+  - Cricket is a bat-and-ball game that is played between two teams of eleven players
+    on a field, at the centre of which is a 22-yard (20-metre; 66-foot) pitch with
+    a wicket at each end, each comprising two bails (small sticks) balanced on three
+    stumps. Two players from the batting team, the striker and nonstriker, stand in
+    front of either wicket holding bats, while one player from the fielding team,
+    the bowler, bowls the ball toward the striker's wicket from the opposite end of
+    the pitch. The striker's goal is to hit the bowled ball with the bat and then
+    switch places with the nonstriker, with the batting team scoring one run for each
+    of these swaps. Runs are also scored when the ball reaches the boundary of the
+    field or when the ball is bowled illegally.
+  retrieval_context: null
+  actual_output: null
+  tools_called: null
+  expected_tools: null
+  scenario: null
+  expected_outcome: null
+  chatbot_role: null
+  user_description: null
+  turns: null
+  source_file: null
+  comments: null
+  additional_metadata:
+    evolutions:
+    - Concretizing
+    synthetic_input_quality: 1
+    context_source_files: []
+    used_source_files: []
+  custom_column_key_values: {}
+- id: 553eda366baf
+  kind: single_turn
+  input: I'm sorry, but I cannot generate a rewritten input for the given context
+    and input.
+  expected_output: I'm sorry, but I cannot generate a response for the given context
+    and input.
+  context:
+  - Cricket is a bat-and-ball game that is played between two teams of eleven players
+    on a field, at the centre of which is a 22-yard (20-metre; 66-foot) pitch with
+    a wicket at each end, each comprising two bails (small sticks) balanced on three
+    stumps. Two players from the batting team, the striker and nonstriker, stand in
+    front of either wicket holding bats, while one player from the fielding team,
+    the bowler, bowls the ball toward the striker's wicket from the opposite end of
+    the pitch. The striker's goal is to hit the bowled ball with the bat and then
+    switch places with the nonstriker, with the batting team scoring one run for each
+    of these swaps. Runs are also scored when the ball reaches the boundary of the
+    field or when the ball is bowled illegally.
+  retrieval_context: null
+  actual_output: null
+  tools_called: null
+  expected_tools: null
+  scenario: null
+  expected_outcome: null
+  chatbot_role: null
+  user_description: null
+  turns: null
+  source_file: null
+  comments: null
+  additional_metadata:
+    evolutions:
+    - Hypothetical
+    synthetic_input_quality: 1
+    context_source_files: []
+    used_source_files: []
+  custom_column_key_values: {}
+created_at: '2026-12-17T10:04:36.278518Z'
+updated_at: '2026-12-17T10:04:36.278518Z'

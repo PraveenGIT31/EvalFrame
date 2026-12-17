@@ -1,6 +1,8 @@
 # EvalFrame
 
-A **DeepEval-first** LLM evaluation framework with a **React/Vite workbench UI**, **Golden Studio** (DeepEval `Synthesizer` + JSON/CSV import), **pluggable Target Adapters**, **SQLite run history**, and **LangSmith tracing + feedback**.
+A **DeepEval-first** LLM evaluation framework with a **React/Vite workbench UI**, **Golden Studio** (DeepEval `Synthesizer` + JSON/CSV import + AI refinement + LangSmith trace import), **pluggable Target Adapters**, **SQLite run history**, and **LangSmith tracing + feedback**.
+
+> **Full Guide**: See the [User Manual](USER_MANUAL.md) for a complete walkthrough of setup, Golden Studio, agent/multi-turn testing, LangSmith tracing, the Golden feedback loop, and CLI/CI usage.
 
 ## Architecture
 
